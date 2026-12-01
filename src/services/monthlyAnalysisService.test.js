@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { buildMonthlyAnalysis, buildSpendingBreakdown } from './monthlyAnalysisService.js';
 import { buildSegmentConsolidation } from './segmentConsolidationService.js';
 import { buildCategoryReport } from './categoryReportService.js';
-import { buildCashflow } from './cashflowService.js';
 import { buildStatement } from './statementService.js';
 
 const data = {
@@ -27,7 +26,6 @@ describe('totais integrados e comparação mensal', () => {
     expect(a.totals).toEqual({ income: 3800, expense: 850, result: 2950 });
     expect(buildSegmentConsolidation({ ...data, monthKey: '2026-08' }).global).toEqual(a.totals);
     expect(buildCategoryReport({ ...data, month: '2026-08' }).grandTotal).toBe(a.totals.expense);
-    expect(buildCashflow({ ...data, monthKey: '2026-08' }).finalResult).toBe(a.totals.result);
     expect(buildStatement({ ...data, monthKey: '2026-08' }).balance).toBe(a.totals.result);
     expect(a.segments.find((r) => r.key === 'kitnets').expense).toBe(0);
     expect(a.segments.find((r) => r.key === 'pericias').expense).toBe(200);

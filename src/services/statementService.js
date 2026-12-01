@@ -2,7 +2,7 @@ import { resolveExpenseSegment, movementDate, isConfirmed as isConfirmedMovement
 // Extrato: cruza pagamentos de aluguel (entrada), despesas das kitnets (saída)
 // e finanças pessoais (entrada/saída) num único extrato cronológico, com a
 // origem de cada lançamento legível ("Aluguel — Kitnet 03 · Maria").
-// Usa a MESMA semântica de "realizado" do cashflowService.js (regime de caixa:
+// Usa a MESMA semântica de "realizado" do ledger (financialLedger.js, regime de caixa:
 // só pago/recebido entra), para os totais nunca divergirem entre telas.
 import { financialService } from './financialService';
 import { rentPaymentsOnly } from './paymentClassifier.js';

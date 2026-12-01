@@ -1,4 +1,6 @@
-const toMoney = (value) => Number(value || 0);
+import { addMoney, fromCents, sumMoney, toCents } from './money.js';
+
+const toMoney = (value) => fromCents(toCents(value));
 const monthOf = (date) => String(date || '').slice(0, 7);
 const normalizeText = (value) => String(value || '')
   .normalize('NFD')
@@ -89,14 +91,14 @@ export const buildCardInvoices = ({ personal = [], month }) => {
         costType,
       };
 
-      current.total += value;
+      current.total = addMoney(current.total, value);
       current.itemCount += 1;
       current.dueDate = current.dueDate && row.date
         ? (String(row.date) < String(current.dueDate) ? row.date : current.dueDate)
         : row.date || current.dueDate;
-      if (origin === 'kitnets') current.kitnetsTotal += value;
-      else current.personalTotal += value;
-      if (costType === 'investimento' || costType === 'financiamento') current.investmentTotal += value;
+      if (origin === 'kitnets') current.kitnetsTotal = addMoney(current.kitnetsTotal, value);
+      else current.personalTotal = addMoney(current.personalTotal, value);
+      if (costType === 'investimento' || costType === 'financiamento') current.investmentTotal = addMoney(current.investmentTotal, value);
       current.items.push(item);
       groups.set(cardName, current);
     });
@@ -110,10 +112,10 @@ export const buildCardInvoices = ({ personal = [], month }) => {
 };
 
 export const buildCardInvoiceSummary = (invoices = []) => ({
-  invoiceTotal: invoices.reduce((sum, invoice) => sum + invoice.total, 0),
-  personalTotal: invoices.reduce((sum, invoice) => sum + invoice.personalTotal, 0),
-  kitnetsTotal: invoices.reduce((sum, invoice) => sum + invoice.kitnetsTotal, 0),
-  investmentTotal: invoices.reduce((sum, invoice) => sum + invoice.investmentTotal, 0),
+  invoiceTotal: sumMoney(invoices.map((invoice) => invoice.total)),
+  personalTotal: sumMoney(invoices.map((invoice) => invoice.personalTotal)),
+  kitnetsTotal: sumMoney(invoices.map((invoice) => invoice.kitnetsTotal)),
+  investmentTotal: sumMoney(invoices.map((invoice) => invoice.investmentTotal)),
 });
 
 // Recortes que os cards de resumo do topo aplicam à tabela de detalhe. Cada

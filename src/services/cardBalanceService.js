@@ -6,7 +6,8 @@ import { isCardTransaction } from './cardInvoiceService.js';
 // A compra aumenta a dívida (mas não move o banco); o pagamento da fatura
 // abate a dívida (e aí sim sai do banco). É isso que impede contar a mesma
 // compra duas vezes — uma no gasto, outra no pagamento da fatura.
-const toMoney = (value) => Number(value || 0);
+import { addMoney, subtractMoney, sumMoney } from './money.js';
+
 const normalizeCard = (value) => String(value || '').trim().toLowerCase();
 const monthOf = (date) => String(date || '').slice(0, 7);
 
@@ -41,28 +42,28 @@ export const buildCardBalances = ({ personal = [], upToMonth = '' } = {}) => {
     if (!card) return;
 
     if (isCardTransaction(row)) {
-      card.charged += toMoney(row.value);
+      card.charged = addMoney(card.charged, row.value);
       card.chargeCount += 1;
       return;
     }
 
     if (isCardPayment(row)) {
-      card.paid += toMoney(row.value);
+      card.paid = addMoney(card.paid, row.value);
       card.paymentCount += 1;
     }
   });
 
   const rows = [...cards.values()]
-    .map((card) => ({ ...card, balance: card.charged - card.paid }))
+    .map((card) => ({ ...card, balance: subtractMoney(card.charged, card.paid) }))
     // Cartão sem nenhum movimento não interessa; ordena pela maior dívida.
     .filter((card) => card.chargeCount > 0 || card.paymentCount > 0)
     .sort((a, b) => b.balance - a.balance);
 
   return {
     cards: rows,
-    totalCharged: rows.reduce((sum, card) => sum + card.charged, 0),
-    totalPaid: rows.reduce((sum, card) => sum + card.paid, 0),
-    totalBalance: rows.reduce((sum, card) => sum + card.balance, 0),
+    totalCharged: sumMoney(rows.map((card) => card.charged)),
+    totalPaid: sumMoney(rows.map((card) => card.paid)),
+    totalBalance: sumMoney(rows.map((card) => card.balance)),
   };
 };
 

@@ -10,6 +10,21 @@ export const RECEIVABLE_STATUS = {
   CANCELLED: 'cancelado',
 };
 
+// Motivo de um mês não cobrado (status 'cancelado' marcado pelo usuário).
+export const CANCEL_REASONS = {
+  vaga: 'Unidade vaga',
+  perdoado: 'Mês perdoado',
+};
+
+// Rótulo exibido para cada status nas listas de recebíveis.
+export const RECEIVABLE_STATUS_LABELS = {
+  pendente: 'pendente',
+  parcial: 'parcial',
+  pago: 'pago',
+  vencido: 'vencido',
+  cancelado: 'vago / perdoado',
+};
+
 export const RECEIVABLE_FILTERS = {
   ALL: 'all',
   OVERDUE: 'vencidos',

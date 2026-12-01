@@ -4,22 +4,11 @@ import { dashboardRepository } from '../repository/dashboardRepository';
 import { getReceivableStatus } from '../modules/receivables/services/receivableService.js';
 import { RECEIVABLE_STATUS } from '../modules/receivables/types/receivable.types.js';
 import { todayLocalISO } from './dateUtils.js';
+import { subtractMoney, sumMoney } from './money.js';
+import { readContractAlertDays } from '../modules/notifications/services/notificationService.js';
 
 const MONTH_NAMES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const moneyValue = (value) => Number(value || 0);
-const outstandingValue = (receivable) => Math.max(moneyValue(receivable.expected_value) - moneyValue(receivable.paid_value), 0);
-const getContractAlertDays = () => {
-  if (typeof window === 'undefined') return 30;
-
-  try {
-    const settings = JSON.parse(window.localStorage.getItem('@kitmanager/settings') || '{}');
-    const values = String(settings.contractAlertDays || '30').split(',').map((value) => Number(value)).filter(Boolean);
-    return Math.max(...values, 30);
-  } catch {
-    return 30;
-  }
-};
-
+const outstandingValue = (receivable) => Math.max(subtractMoney(receivable.expected_value, receivable.paid_value), 0);
 const UPCOMING_ACTION_DAYS = 3;
 
 // "Precisa de você": recebíveis vencidos ou vencendo nos próximos dias,
@@ -30,8 +19,10 @@ const buildActionItems = (receivables, contracts, kitnets, tenants, today) => {
     .slice(0, 10);
 
   return receivables
+    // Pago e "vago / perdoado" (cancelado) não têm nada a cobrar.
     .filter((receivable) => (
-      receivable.status !== 'pago'
+      ![RECEIVABLE_STATUS.PAID, RECEIVABLE_STATUS.CANCELLED].includes(receivable.status)
+      && outstandingValue(receivable) > 0
       && receivable.due_date
       && receivable.due_date <= limit
     ))
@@ -93,15 +84,15 @@ export const dashboardService = {
       && receivable.due_date
       && receivable.due_date >= today
     ));
-    const receitaPrevista = currentMonthReceivables
+    const receitaPrevista = sumMoney(currentMonthReceivables
       .filter((receivable) => ['pendente', 'vencido', 'parcial'].includes(receivable.status))
-      .reduce((sum, receivable) => sum + outstandingValue(receivable), 0);
+      .map(outstandingValue));
 
     const occupied = kitnets.filter((kitnet) => kitnet.status === 'ocupada').length;
     const vacant = kitnets.filter((kitnet) => kitnet.status === 'vaga').length;
 
     const alertDaysFromNow = new Date(now);
-    alertDaysFromNow.setDate(alertDaysFromNow.getDate() + getContractAlertDays());
+    alertDaysFromNow.setDate(alertDaysFromNow.getDate() + readContractAlertDays());
     const alertDaysStr = todayLocalISO(alertDaysFromNow);
     const expiringContracts = contracts.filter((contract) => contract.status === 'ativo' && contract.end_date && contract.end_date <= alertDaysStr && contract.end_date >= today);
 
@@ -119,9 +110,9 @@ export const dashboardService = {
     return {
       revenue,
       expenseTotal,
-      profit: revenue - expenseTotal,
+      profit: subtractMoney(revenue, expenseTotal),
       overdue: overdue.length,
-      overdueValue: overdue.reduce((sum, receivable) => sum + outstandingValue(receivable), 0),
+      overdueValue: sumMoney(overdue.map(outstandingValue)),
       receitaPrevista,
       upcoming: upcoming.length,
       occupied,
