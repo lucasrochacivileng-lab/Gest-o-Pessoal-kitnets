@@ -64,7 +64,7 @@ describe('buildCashflow', () => {
     expect(result.kitnetsIn).toBe(0);
   });
 
-  it('deixa transações de cartão não revisadas fora do caixa e conta as pendentes', () => {
+  it('conta compras de cartão importadas (revisar/sugerido) no caixa e só ignora as ignoradas', () => {
     const result = buildCashflow({
       monthKey,
       personal: [
@@ -74,12 +74,12 @@ describe('buildCashflow', () => {
       ],
     });
 
-    expect(result.personalOut).toBe(0);
-    expect(result.finalResult).toBe(0);
+    expect(result.personalOut).toBe(1499);
+    expect(result.finalResult).toBe(-1499);
     expect(result.pendingCardReview).toBe(2);
   });
 
-  it('conta a compra de cartao revisada e paga como despesa realizada no caixa', () => {
+  it('conta a compra paga e a importada (legado revisar) como despesa realizada', () => {
     const result = buildCashflow({
       monthKey,
       personal: [
@@ -89,9 +89,8 @@ describe('buildCashflow', () => {
       ],
     });
 
-    // Só a card_transaction 'pago' entra; a 'revisar' fica de fora e vira aviso.
-    expect(result.personalOut).toBe(250);
-    expect(result.personalResult).toBe(1750);
+    expect(result.personalOut).toBe(1249);
+    expect(result.personalResult).toBe(751);
     expect(result.pendingCardReview).toBe(1);
   });
 

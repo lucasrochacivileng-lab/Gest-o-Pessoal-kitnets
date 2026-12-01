@@ -1,4 +1,4 @@
-import { resolveExpenseSegment, movementDate } from './financialClassification.js';
+import { resolveExpenseSegment, movementDate, isConfirmed as isConfirmedMovement } from './financialClassification.js';
 // Extrato: cruza pagamentos de aluguel (entrada), despesas das kitnets (saída)
 // e finanças pessoais (entrada/saída) num único extrato cronológico, com a
 // origem de cada lançamento legível ("Aluguel — Kitnet 03 · Maria").
@@ -11,7 +11,7 @@ import { isPersonalExpense } from './personalMovementClassifier.js';
 import { fromCents, subtractMoney, sumMoney, toCents } from './money.js';
 
 const paymentValue = financialService.netPaymentValue;
-const isConfirmed = (row) => ['pago', 'recebido'].includes(row.status);
+const isConfirmed = (row) => isConfirmedMovement(row);
 const inMonth = (date, monthKey) => String(date || '').startsWith(monthKey);
 
 // Dia que o extrato mostra. Muita despesa é cadastrada com `date` no dia 01 do
@@ -111,7 +111,7 @@ export const buildStatement = ({
     });
 
   const personalMovements = personal
-    .filter((row) => row.active !== false && (row.type === 'income' || isPersonalExpense(row)) && row.status !== 'ignorar' && row.status !== 'revisar' && inMonth(movementDate(row), monthKey))
+    .filter((row) => row.active !== false && (row.type === 'income' || isPersonalExpense(row)) && row.status !== 'ignorar' && inMonth(movementDate(row), monthKey))
     .map((row) => ({
       id: `personal-${row.id}`,
       date: movementDate(row),

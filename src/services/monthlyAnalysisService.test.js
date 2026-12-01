@@ -23,14 +23,14 @@ const data = {
 describe('totais integrados e comparação mensal', () => {
   it('usa o mesmo resultado em análise, consolidado, categorias, caixa e extrato', () => {
     const a = buildMonthlyAnalysis(data, { month: '2026-08' });
-    expect(a.totals).toEqual({ income: 3800, expense: 350, result: 3450 });
+    // A compra de cartão importada ('revisar') já conta: 350 + 500.
+    expect(a.totals).toEqual({ income: 3800, expense: 850, result: 2950 });
     expect(buildSegmentConsolidation({ ...data, monthKey: '2026-08' }).global).toEqual(a.totals);
     expect(buildCategoryReport({ ...data, month: '2026-08' }).grandTotal).toBe(a.totals.expense);
     expect(buildCashflow({ ...data, monthKey: '2026-08' }).finalResult).toBe(a.totals.result);
     expect(buildStatement({ ...data, monthKey: '2026-08' }).balance).toBe(a.totals.result);
     expect(a.segments.find((r) => r.key === 'kitnets').expense).toBe(0);
     expect(a.segments.find((r) => r.key === 'pericias').expense).toBe(200);
-    expect(a.reviewCount).toBe(1);
   });
   it('recorta categorias e composição pelo segmento sem misturar meio de pagamento', () => {
     const a = buildMonthlyAnalysis(data, { month: '2026-08', segment: 'projetos' });
@@ -73,23 +73,21 @@ describe('totais integrados e comparação mensal', () => {
       ],
     }, { month: '2026-09' });
 
-    expect(analysis.totals.expense).toBe(350);
+    expect(analysis.totals.expense).toBe(410);
     expect(buildSpendingBreakdown(analysis.spendingItems).total).toBe(410);
     expect(buildSpendingBreakdown(analysis.spendingItems, 'pix').total).toBe(150);
     expect(buildSpendingBreakdown(analysis.spendingItems, 'boleto').total).toBe(120);
     const card = buildSpendingBreakdown(analysis.spendingItems, 'cartao');
     expect(card.total).toBe(140);
-    expect(card.reviewCount).toBe(1);
-    expect(card.reviewTotal).toBe(60);
     expect(card.categories.map((row) => row.key)).toEqual(['compras', 'farmacia']);
     expect(buildSpendingBreakdown(analysis.spendingItems, 'pix_cartao').total).toBe(290);
   });
-  it('aplica o segmento também às compras de cartão em revisão', () => {
+  it('aplica o segmento também às compras de cartão importadas', () => {
     const analysis = buildMonthlyAnalysis({ personal: [
       { id: 'project', type: 'card_transaction', date: '2026-09-10', segment: 'projetos', status: 'revisar', value: 90 },
       { id: 'personal', type: 'card_transaction', date: '2026-09-10', segment: 'pessoal', status: 'revisar', value: 40 },
     ] }, { month: '2026-09', segment: 'projetos' });
     expect(buildSpendingBreakdown(analysis.spendingItems, 'cartao').total).toBe(90);
-    expect(analysis.totals.expense).toBe(0);
+    expect(analysis.totals.expense).toBe(90);
   });
 });

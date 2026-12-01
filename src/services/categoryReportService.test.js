@@ -40,19 +40,19 @@ describe('buildCategoryReport', () => {
     expect(result.rows.find((r) => r.category === 'agua')).toBeUndefined();
   });
 
-  it('exclui cartão em revisão do realizado e informa a pendência', () => {
+  it('conta cartão importado no realizado e deixa só o ignorado de fora', () => {
     const result = buildCategoryReport({
       month: '2026-10',
       personal: [
         { type: 'card_transaction', category: 'alimentacao', value: 999, date: '2026-10-01', status: 'revisar' },
         { type: 'card_transaction', category: 'combustivel', value: 200, date: '2026-10-02', status: 'pago' },
+        { type: 'card_transaction', category: 'mercado', value: 50, date: '2026-10-03', status: 'ignorar' },
       ],
     });
 
-    expect(result.grandTotal).toBe(200);
-    expect(result.cardTotal).toBe(200);
-    expect(result.cardCount).toBe(1);
-    expect(result.cardReviewCount).toBe(1);
+    expect(result.grandTotal).toBe(1199);
+    expect(result.cardTotal).toBe(1199);
+    expect(result.cardCount).toBe(2);
   });
 
   it('não trata transferência para investimento como gasto', () => {

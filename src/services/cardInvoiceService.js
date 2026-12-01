@@ -7,7 +7,6 @@ const normalizeText = (value) => String(value || '')
   .toLowerCase();
 
 export const CARD_TRANSACTION_STATUS = {
-  REVIEW: 'revisar',
   IGNORE: 'ignorar',
 };
 
@@ -76,7 +75,6 @@ export const buildCardInvoices = ({ personal = [], month }) => {
         personalTotal: 0,
         kitnetsTotal: 0,
         investmentTotal: 0,
-        reviewCount: 0,
         itemCount: 0,
         items: [],
       };
@@ -99,7 +97,6 @@ export const buildCardInvoices = ({ personal = [], month }) => {
       if (origin === 'kitnets') current.kitnetsTotal += value;
       else current.personalTotal += value;
       if (costType === 'investimento' || costType === 'financiamento') current.investmentTotal += value;
-      if ([CARD_TRANSACTION_STATUS.REVIEW, 'sugerido'].includes(row.status)) current.reviewCount += 1;
       current.items.push(item);
       groups.set(cardName, current);
     });
@@ -117,7 +114,6 @@ export const buildCardInvoiceSummary = (invoices = []) => ({
   personalTotal: invoices.reduce((sum, invoice) => sum + invoice.personalTotal, 0),
   kitnetsTotal: invoices.reduce((sum, invoice) => sum + invoice.kitnetsTotal, 0),
   investmentTotal: invoices.reduce((sum, invoice) => sum + invoice.investmentTotal, 0),
-  reviewCount: invoices.reduce((sum, invoice) => sum + invoice.reviewCount, 0),
 });
 
 // Recortes que os cards de resumo do topo aplicam à tabela de detalhe. Cada

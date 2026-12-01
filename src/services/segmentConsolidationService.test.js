@@ -28,7 +28,7 @@ describe('buildSegmentConsolidation', () => {
       { type: 'expense', context: 'pessoal', value: 400, status: 'pago', date: '2026-07-03' },
       { type: 'expense', context: 'obra', value: 700, status: 'pago', date: '2026-07-04' }, // vira despesa das kitnets
       // Compras no cartão PESSOAL: custo de kitnet no cartão conta como despesa
-      // das kitnets; compra pessoal, como despesa pessoal; 'revisar' fica de fora.
+      // das kitnets; compra pessoal, como despesa pessoal; a importada ('revisar', legado) também conta.
       { type: 'card_transaction', context: 'kitnets', value: 250, status: 'pago', date: '2026-07-08' },
       { type: 'card_transaction', context: 'pessoal', value: 120, status: 'pago', date: '2026-07-09' },
       { type: 'card_transaction', context: 'kitnets', value: 999, status: 'revisar', date: '2026-07-09' },
@@ -38,8 +38,8 @@ describe('buildSegmentConsolidation', () => {
   it('separa entradas e saidas por segmento', () => {
     const result = buildSegmentConsolidation(base);
 
-    // kitnets: despesa direta 300 + obra pessoal 700 + cartao kitnet 250 = 1250.
-    expect(bySegment(result, 'kitnets')).toMatchObject({ income: 1200, expense: 1250, result: -50 });
+    // kitnets: despesa direta 300 + obra pessoal 700 + cartao kitnet 250 + importada 999 = 2249.
+    expect(bySegment(result, 'kitnets')).toMatchObject({ income: 1200, expense: 2249, result: -1049 });
     expect(bySegment(result, 'projetos')).toMatchObject({ income: 5000, expense: 0, result: 5000 });
     expect(bySegment(result, 'pericias')).toMatchObject({ income: 2000, expense: 0, result: 2000 });
     expect(bySegment(result, 'trabalho')).toMatchObject({ income: 9000, expense: 0, result: 9000 });
@@ -51,7 +51,7 @@ describe('buildSegmentConsolidation', () => {
     const { global } = buildSegmentConsolidation(base);
 
     expect(global.income).toBe(1200 + 5000 + 2000 + 9000 + 500);
-    expect(global.expense).toBe(1250 + 520);
+    expect(global.expense).toBe(2249 + 520);
     expect(global.result).toBe(global.income - global.expense);
   });
 
@@ -100,9 +100,9 @@ describe('buildSegmentConsolidation', () => {
     expect(pessoal.items).toHaveLength(3);
     expect(pessoal.items.filter((item) => item.kind === 'saida')).toHaveLength(2);
 
-    // kitnets: 1 aluguel + 1 despesa direta + obra pessoal + cartao kitnet.
-    expect(bySegment(result, 'kitnets').items).toHaveLength(4);
-    // 'revisar' e lancamentos de outro mes nao entram no detalhe.
+    // kitnets: 1 aluguel + 1 despesa direta + obra pessoal + 2 compras de cartao kitnet.
+    expect(bySegment(result, 'kitnets').items).toHaveLength(5);
+    // lancamentos de outro mes nao entram no detalhe.
     expect(bySegment(result, 'trabalho').items).toHaveLength(1);
   });
 

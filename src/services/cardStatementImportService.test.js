@@ -423,7 +423,8 @@ describe('cardStatementImportService', () => {
     const estornada = preview.find((row) => row.purchase_date === '2026-07-09');
     const valida = preview.find((row) => row.purchase_date === '2026-07-17');
     expect(estornada.status).toBe('ignorar');
-    expect(valida.status).toBe('revisar');
+    // Sem etapa de revisão: a compra da fatura já entra como gasto.
+    expect(valida.status).toBe('pago');
   });
 
   it('extrai o estabelecimento da descricao do estorno e da parcela', () => {

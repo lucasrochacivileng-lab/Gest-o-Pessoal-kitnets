@@ -33,18 +33,18 @@ const fields = [
     { value: 'pendente', label: 'Pendente' },
     { value: 'pago', label: 'Pago' },
     { value: 'recebido', label: 'Recebido' },
-    { value: 'revisar', label: 'Revisar (importado)' },
+    { value: 'revisar', label: 'Importado (já conta no caixa)' },
     { value: 'ignorar', label: 'Ignorar (não conta no caixa)' },
   ] },
   { name: 'recurring', label: 'Recorrente', type: 'checkbox', help: 'Repete todo mês (salário, parcelas, assinaturas...)' },
 ];
 
-// "Revisar" (importado do cartão) precisa de atenção; os demais são informativos.
+// "revisar" é legado (compra importada antes): já conta nos totais como gasto.
 const STATUS_BADGE_COLORS = {
   pago: 'ds-badge-success',
   recebido: 'ds-badge-success',
   pendente: 'ds-badge-warning',
-  revisar: 'ds-badge-warning',
+  revisar: 'ds-badge-success',
   previsto: 'ds-badge-info',
   ignorar: 'ds-badge-info',
 };

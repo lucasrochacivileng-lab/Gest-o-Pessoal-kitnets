@@ -48,7 +48,6 @@ export default function MonthlyAnalysis() {
         </button>;
       })}</div>
       <div className="flex flex-wrap gap-4 text-sm"><Link className="text-blue-700 underline" to="/caixa">Consultar disponível nas contas</Link><Link className="text-blue-700 underline" to={`/previsao?month=${filters.month}`}>Consultar a pagar e a receber</Link><Link className="text-blue-700 underline" to="/operacao">Operação das locações</Link><Link className="text-blue-700 underline" to={`/patrimonio?month=${filters.month}`}>Evolução do patrimônio</Link></div>
-      {!!result.reviewCount && <p className="ds-alert ds-alert-warning">{result.reviewCount} lançamento(s) em revisão neste mês não entram nos totais. <Link className="underline" to={`/despesas?month=${filters.month}`}>Revisar lançamentos</Link></p>}
       <section className="ds-card overflow-x-auto"><h2 className="font-semibold">Resultado por segmento</h2><table className="mt-4 w-full text-left text-sm"><thead><tr><th className="p-2">Atividade</th><th className="p-2 text-right">Entradas</th><th className="p-2 text-right">Gastos</th><th className="p-2 text-right">Resultado</th></tr></thead><tbody>
         {result.segments.filter((r) => !filters.segment || r.key === filters.segment).map((row) => <tr key={row.key} className="border-t"><td className="p-2"><button className="text-blue-700 underline" onClick={() => { filters.setSegment(row.key); setCategory(''); }}>{row.label}</button></td><td className="p-2 text-right">{money(row.income)}</td><td className="p-2 text-right">{money(row.expense)}</td><td className={`p-2 text-right font-semibold ${row.result < 0 ? 'text-red-700' : ''}`}>{money(row.result)}</td></tr>)}
       </tbody></table></section>
@@ -65,7 +64,6 @@ export default function MonthlyAnalysis() {
               </select>
             </label>
           </div>
-          {spending.reviewCount > 0 && <p className="mt-3 text-xs text-amber-800">Prévia: {money(spending.reviewTotal)} em {spending.reviewCount} compra(s) de cartão aguardando revisão. Elas ainda não entram nos gastos confirmados acima.</p>}
           <div className="mt-4 space-y-3">{spending.categories.map((row) => <button className="block w-full rounded-lg p-2 text-left hover:bg-slate-50" key={row.key} onClick={() => { setCategory(row.key); setKind('saida'); setDetailSource('spending'); document.getElementById('monthly-details')?.scrollIntoView({ behavior: 'smooth' }); }}>
             <span className="flex justify-between gap-3 text-sm"><span>{row.name}</span><strong>{money(row.value)}</strong></span><span className="mt-2 block h-2 rounded bg-blue-100"><span className="block h-2 rounded bg-blue-600" style={{ width: `${spending.total ? row.value / spending.total * 100 : 0}%` }} /></span>
           </button>)}{!spending.categories.length && <p className="text-slate-500">Nenhum gasto neste recorte.</p>}</div>

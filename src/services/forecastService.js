@@ -105,7 +105,7 @@ export const buildForecast = ({
     outgoings.push({
       label: `${row.card_name || 'Cartão'} - ${row.description || row.category} (recorrente)`,
       value: toMoney(row.value),
-      source: row.status === 'revisar' ? 'cartão importado - revisar' : 'cartão',
+      source: 'cartão',
       date: dayInMonth(month, row.date),
     });
   });
@@ -116,7 +116,7 @@ export const buildForecast = ({
       outgoings.push({
         label: `${row.card_name || 'Cartão'} - ${row.description || row.category}${row.installment ? ` (${row.installment})` : ''}`,
         value: toMoney(row.value),
-        source: row.status === 'revisar' ? 'cartão importado - revisar' : 'cartão',
+        source: 'cartão',
         date: row.date,
       });
     });

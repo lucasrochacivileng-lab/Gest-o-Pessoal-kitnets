@@ -71,13 +71,11 @@ describe('cardInvoiceService', () => {
       personalTotal: 100,
       kitnetsTotal: 250,
       investmentTotal: 250,
-      reviewCount: 1,
       itemCount: 2,
     });
     expect(invoices.find((invoice) => invoice.cardName === 'Santander')).toMatchObject({
       total: 50,
       kitnetsTotal: 50,
-      reviewCount: 1,
     });
   });
 
@@ -104,8 +102,8 @@ describe('cardInvoiceService', () => {
 
   it('consolida resumo de todas as faturas do mes', () => {
     const summary = buildCardInvoiceSummary([
-      { total: 300, personalTotal: 100, kitnetsTotal: 200, investmentTotal: 200, reviewCount: 2 },
-      { total: 50, personalTotal: 50, kitnetsTotal: 0, investmentTotal: 0, reviewCount: 1 },
+      { total: 300, personalTotal: 100, kitnetsTotal: 200, investmentTotal: 200 },
+      { total: 50, personalTotal: 50, kitnetsTotal: 0, investmentTotal: 0 },
     ]);
 
     expect(summary).toEqual({
@@ -113,7 +111,6 @@ describe('cardInvoiceService', () => {
       personalTotal: 150,
       kitnetsTotal: 200,
       investmentTotal: 200,
-      reviewCount: 3,
     });
   });
 
