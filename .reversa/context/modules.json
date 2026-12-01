@@ -1,0 +1,162 @@
+{
+  "generated_at": "2026-12-01T12:30:00Z",
+  "modules": [
+    {
+      "name": "nucleo-dados",
+      "path": "src/repository, src/services (clientes), src/app/providers",
+      "purpose": "Persistência dual (Supabase/localStorage), autenticação, sincronização em tempo real, backup/restauração, dinheiro e datas",
+      "primary_files": ["src/repository/index.js", "src/services/supabaseDataClient.js", "src/services/localClient.js", "src/services/realtimeSync.js", "src/services/remoteBackupService.js", "src/services/money.js", "src/services/dateUtils.js", "src/app/providers/AuthProvider.jsx", "src/components/ui/EntityPage.jsx"],
+      "functions": [
+        { "name": "repository.list/create/update/removeSoft", "file": "src/repository/index.js", "params": ["entity", "id?", "payload?"], "returns": "Promise<Row|Row[]>", "confidence": "confirmed" },
+        { "name": "parseMoneyInput", "file": "src/services/money.js", "params": ["value"], "returns": "number", "confidence": "confirmed" },
+        { "name": "exportRemoteBackup / importRemoteBackup", "file": "src/services/remoteBackupService.js", "params": ["backup", "{expectedRevision}"], "returns": "Promise<object>", "confidence": "confirmed" }
+      ],
+      "entities": [],
+      "business_rules": [
+        { "description": "Exclusão é sempre lógica (active=false); DELETE físico bloqueado por trigger para usuários do app", "location": "supabase/migrations/20260929132748_financial_operations_and_recovery.sql:220-229", "confidence": "confirmed" },
+        { "description": "JSON local corrompido nunca é sobrescrito: é copiado para chave .corrupted-<ts>", "location": "src/services/localClient.js:38-48", "confidence": "confirmed" },
+        { "description": "Restauração exige revisão (md5 do snapshot) igual à atual", "location": "supabase/migrations/20260929132748_financial_operations_and_recovery.sql:183-218", "confidence": "confirmed" }
+      ],
+      "dependencies": [],
+      "algorithms": ["paginação por cursor", "merge raso de JSON", "debounce de recarga"],
+      "complexity": "medium"
+    },
+    {
+      "name": "imoveis-locacoes",
+      "path": "src/modules/kitnets, src/modules/contracts, src/services/rentalDocumentService.js",
+      "purpose": "Unidades, locatários, contratos com carnê, rescisão com multa proporcional, documentos PDF e obra",
+      "primary_files": ["src/modules/contracts/services/contractService.js", "src/modules/contracts/pages/index.jsx", "src/modules/kitnets/pages/index.jsx", "src/services/rentalDocumentService.js"],
+      "functions": [
+        { "name": "createRental", "file": "src/modules/contracts/services/contractService.js", "params": ["{tenant, tenantId, contract}"], "returns": "{tenant, contract, receivables}", "confidence": "confirmed" },
+        { "name": "calculateBreakFine", "file": "src/modules/contracts/services/contractService.js", "params": ["contract", "exitDate"], "returns": "{fine, baseFine, fineMonths, totalDays, remainingDays}", "confidence": "confirmed" },
+        { "name": "terminateContract", "file": "src/modules/contracts/services/contractService.js", "params": ["contract", "{exitDate, launchFine}"], "returns": "{canceledReceivables, fine, fineReceivable}", "confidence": "confirmed" }
+      ],
+      "entities": [
+        { "name": "Kitnet", "fields": [{ "name": "name", "type": "string", "required": true }, { "name": "status", "type": "vaga|ocupada|manutencao", "required": true }, { "name": "rent_value", "type": "number", "required": false }], "confidence": "confirmed" },
+        { "name": "Tenant", "fields": [{ "name": "name", "type": "string", "required": true }, { "name": "status", "type": "ativo|inativo", "required": true }, { "name": "kitnet_id", "type": "ref", "required": false }], "confidence": "confirmed" },
+        { "name": "Contract", "fields": [{ "name": "kitnet_id", "type": "ref", "required": true }, { "name": "tenant_id", "type": "ref", "required": true }, { "name": "start_date", "type": "date", "required": true }, { "name": "end_date", "type": "date", "required": true }, { "name": "rent_value", "type": "number", "required": true }, { "name": "due_day", "type": "int", "required": true }, { "name": "fine_months", "type": "number", "required": false }, { "name": "status", "type": "ativo|encerrado", "required": true }], "confidence": "confirmed" }
+      ],
+      "business_rules": [
+        { "description": "Uma kitnet só pode ter um contrato ativo", "location": "src/modules/contracts/services/contractService.js:109-116", "confidence": "confirmed" },
+        { "description": "Multa de quebra = fine_months (padrão 3) × aluguel × dias restantes / dias totais", "location": "src/modules/contracts/services/contractService.js:47-63", "confidence": "confirmed" },
+        { "description": "Rescisão cancela só recebíveis futuros sem pagamento", "location": "supabase/migrations/20260929132748_financial_operations_and_recovery.sql:139-143", "confidence": "confirmed" }
+      ],
+      "dependencies": ["nucleo-dados", "recebiveis-pagamentos"],
+      "algorithms": ["geração de carnê por competência", "multa proporcional em dias"],
+      "complexity": "medium"
+    },
+    {
+      "name": "recebiveis-pagamentos",
+      "path": "src/modules/receivables, src/services/financialMutations.js, src/pages/Payments.jsx",
+      "purpose": "Cobranças mensais, baixa idempotente com recibo, correção e estorno auditados",
+      "primary_files": ["src/modules/receivables/services/receivableService.js", "src/modules/receivables/repository/receivableRepository.js", "src/services/financialMutations.js", "src/pages/Payments.jsx"],
+      "functions": [
+        { "name": "getReceivableStatus", "file": "src/modules/receivables/services/receivableService.js", "params": ["receivable", "currentDate"], "returns": "status", "confidence": "confirmed" },
+        { "name": "buildReceivablesForCompetence", "file": "src/modules/receivables/services/receivableService.js", "params": ["contracts", "receivables", "competence"], "returns": "Receivable[]", "confidence": "confirmed" },
+        { "name": "registerPayment", "file": "src/modules/receivables/services/receivableService.js", "params": ["receivable", "paymentPayload"], "returns": "{payment, receivable, receiptNumber, netValue, status}", "confidence": "confirmed" }
+      ],
+      "entities": [
+        { "name": "Receivable", "fields": [{ "name": "competence", "type": "YYYY-MM", "required": true }, { "name": "expected_value", "type": "number", "required": true }, { "name": "paid_value", "type": "number", "required": false }, { "name": "due_date", "type": "date", "required": true }, { "name": "status", "type": "pendente|parcial|pago|cancelado", "required": true }, { "name": "type", "type": "aluguel|multa_quebra", "required": false }], "confidence": "confirmed" },
+        { "name": "Payment", "fields": [{ "name": "receivable_id", "type": "ref", "required": true }, { "name": "paid_value", "type": "number", "required": true }, { "name": "net_value", "type": "number", "required": true }, { "name": "receipt_number", "type": "AAAA-NNNN", "required": true }, { "name": "status", "type": "pago|parcial|estornado", "required": true }], "confidence": "confirmed" }
+      ],
+      "business_rules": [
+        { "description": "Pagamento nunca excede o saldo do recebível", "location": "supabase/migrations/20260929132748_financial_operations_and_recovery.sql:584-586", "confidence": "confirmed" },
+        { "description": "Recibo sequencial por ano AAAA-NNNN", "location": "supabase/migrations/20260929132748_financial_operations_and_recovery.sql:588-595", "confidence": "confirmed" },
+        { "description": "Status de recebível gravado só aceita pendente/parcial/pago/vencido/cancelado", "location": "src/modules/receivables/repository/receivableRepository.js:21-29", "confidence": "confirmed" }
+      ],
+      "dependencies": ["nucleo-dados", "notificacoes"],
+      "algorithms": ["idempotência por payment_id", "sequência anual de recibo"],
+      "complexity": "high"
+    },
+    {
+      "name": "despesas",
+      "path": "src/pages/Expenses.jsx, src/pages/expenses, src/services",
+      "purpose": "Despesas diretas por segmento, recorrência, duplicidade e forma de pagamento",
+      "primary_files": ["src/pages/Expenses.jsx", "src/pages/expenses/AddExpenseModal.jsx", "src/services/recurringExpenseService.js", "src/services/duplicateCheckService.js"],
+      "functions": [
+        { "name": "buildRecurringExpenses", "file": "src/services/recurringExpenseService.js", "params": ["expenses", "competence"], "returns": "Expense[]", "confidence": "confirmed" },
+        { "name": "findExpenseDuplicateOf", "file": "src/services/duplicateCheckService.js", "params": ["candidate", "existing"], "returns": "Expense|null", "confidence": "confirmed" }
+      ],
+      "entities": [{ "name": "Expense", "fields": [{ "name": "date", "type": "date", "required": true }, { "name": "segment", "type": "enum", "required": false }, { "name": "category", "type": "enum", "required": true }, { "name": "value", "type": "number", "required": true }, { "name": "status", "type": "pendente|pago", "required": true }], "confidence": "confirmed" }],
+      "business_rules": [{ "description": "Duplicidade = mesmo mês e (mesmo valor+kitnet ou mesma descrição+kitnet com valor ±2%)", "location": "src/services/duplicateCheckService.js:37-63", "confidence": "confirmed" }],
+      "dependencies": ["nucleo-dados", "cartoes"],
+      "algorithms": ["clusterização por valor próximo"],
+      "complexity": "medium"
+    },
+    {
+      "name": "cartoes",
+      "path": "src/pages/CreditCards.jsx, src/services/card*",
+      "purpose": "Cartões como conta, ciclo da fatura, importação com parcelas/estornos/dedupe, regras de classificação",
+      "primary_files": ["src/services/cardCycleService.js", "src/services/cardStatementImportService.js", "src/services/cardInvoiceService.js", "src/services/cardBalanceService.js", "src/services/classificationRuleService.js", "src/services/notificationPurchaseMatchService.js", "src/pages/CreditCards.jsx"],
+      "functions": [
+        { "name": "invoiceForPurchase", "file": "src/services/cardCycleService.js", "params": ["{card, purchaseDate}"], "returns": "{month, dueDate, closingDate}|null", "confidence": "confirmed" },
+        { "name": "buildInstallmentPreview", "file": "src/services/cardStatementImportService.js", "params": ["{transactions, statementMonth, dueDay, existingTransactions, kitnets, rules}"], "returns": "PreviewRow[]", "confidence": "confirmed" }
+      ],
+      "entities": [{ "name": "CreditCard", "fields": [{ "name": "card_name", "type": "string", "required": true }, { "name": "closing_day", "type": "int", "required": false }, { "name": "due_day", "type": "int", "required": false }], "confidence": "confirmed" }],
+      "business_rules": [{ "description": "Compra no cartão é gasto na data de vencimento da fatura; pagamento da fatura não é gasto", "location": "src/services/personalMovementClassifier.js:4-27", "confidence": "confirmed" }],
+      "dependencies": ["nucleo-dados", "caixa-entrada-financeira"],
+      "algorithms": ["ciclo de fatura", "dedupe por chave estável com tolerância", "casamento notificação×fatura"],
+      "complexity": "high"
+    },
+    {
+      "name": "caixa-entrada-financeira",
+      "path": "src/pages/FinancialInbox.jsx, supabase/functions/receive-notification",
+      "purpose": "Captura automática de movimentos bancários (notificações do celular e CSV Nubank) para revisão e confirmação",
+      "primary_files": ["supabase/functions/receive-notification/index.ts", "supabase/functions/receive-notification/nubank-parser.ts", "src/services/financialInboxService.js", "src/services/bankStatementImportService.js"],
+      "functions": [{ "name": "confirm_financial_inbox_transaction", "file": "supabase/migrations/20260717010849_confirm_uses_card_display_name.sql", "params": ["p_transaction_id", "p_category", "p_cost_center", "p_bank_account_id", "p_credit_card_id", "p_due_date"], "returns": "jsonb", "confidence": "confirmed" }],
+      "entities": [],
+      "business_rules": [{ "description": "Compra confirmada pela caixa de entrada nasce com status 'revisado' e data = vencimento da fatura", "location": "supabase/migrations/20260717010849_confirm_uses_card_display_name.sql:46-60", "confidence": "confirmed" }],
+      "dependencies": ["nucleo-dados", "cartoes"],
+      "algorithms": ["dedupe por sha256", "pareamento de transferência interna ±15min"],
+      "complexity": "high"
+    },
+    {
+      "name": "receitas-financas-pessoais",
+      "path": "src/pages/Income.jsx, PersonalFinances.jsx, ExpertReports.jsx, ComplementaryProjects.jsx",
+      "purpose": "Receitas (salário, perícias, projetos, aluguel) e movimentos pessoais",
+      "primary_files": ["src/services/incomeInboxService.js", "src/services/recurringIncomeService.js", "src/pages/income/AddIncomeModal.jsx", "src/pages/PersonalFinances.jsx"],
+      "functions": [{ "name": "buildRecurringIncomes", "file": "src/services/recurringIncomeService.js", "params": ["incomes", "competence"], "returns": "PersonalIncome[]", "confidence": "confirmed" }],
+      "entities": [{ "name": "PersonalIncome", "fields": [{ "name": "type", "type": "enum", "required": true }, { "name": "status", "type": "enum", "required": true }, { "name": "value", "type": "number", "required": true }, { "name": "date", "type": "date", "required": true }], "confidence": "confirmed" }],
+      "business_rules": [{ "description": "Renda recorrente cai no último dia útil e nasce prevista", "location": "src/services/recurringIncomeService.js:21-75", "confidence": "confirmed" }],
+      "dependencies": ["nucleo-dados", "recebiveis-pagamentos"],
+      "algorithms": ["último dia útil"],
+      "complexity": "low"
+    },
+    {
+      "name": "relatorios-indicadores",
+      "path": "src/services/financialLedger.js e derivados",
+      "purpose": "Ledger único de resultado e todos os relatórios (Meu mês, consolidado, por kitnet, categorias, previsão, extrato, caixa, dashboard)",
+      "primary_files": ["src/services/financialLedger.js", "src/services/monthlyAnalysisService.js", "src/services/forecastService.js", "src/services/statementService.js", "src/services/cashReconciliationService.js", "src/services/dashboardService.ts"],
+      "functions": [{ "name": "buildFinancialLedger", "file": "src/services/financialLedger.js", "params": ["{payments, expenses, personal, projects, expertReports}"], "returns": "LedgerItem[]", "confidence": "confirmed" }],
+      "entities": [{ "name": "BankAccount", "fields": [{ "name": "opening_balance", "type": "number", "required": false }, { "name": "actual_balance", "type": "number", "required": false }], "confidence": "confirmed" }],
+      "business_rules": [{ "description": "Resultado em regime de caixa: só confirmado (pago/recebido) entra; transferências e pagamento de fatura ficam fora", "location": "src/services/financialLedger.js:20-50", "confidence": "confirmed" }],
+      "dependencies": ["recebiveis-pagamentos", "despesas", "cartoes", "receitas-financas-pessoais"],
+      "algorithms": ["comparação até o mesmo dia do mês", "rolagem de recebimentos atrasados"],
+      "complexity": "high"
+    },
+    {
+      "name": "notificacoes",
+      "path": "src/modules/notifications",
+      "purpose": "Central de pendências, alertas derivados do cadastro, cobrança por WhatsApp",
+      "primary_files": ["src/modules/notifications/services/notificationService.js", "src/modules/notifications/types/notification.types.js", "src/services/whatsappService.js"],
+      "functions": [{ "name": "syncWithRegisteredData", "file": "src/modules/notifications/services/notificationService.js", "params": ["currentDate"], "returns": "{resolved, refreshed}", "confidence": "confirmed" }],
+      "entities": [{ "name": "Notification", "fields": [{ "name": "type", "type": "enum", "required": true }, { "name": "status", "type": "enum", "required": true }], "confidence": "confirmed" }],
+      "business_rules": [{ "description": "Alerta gravado só continua aberto se o recálculo de hoje o reproduz", "location": "src/modules/notifications/services/notificationService.js:432-503", "confidence": "confirmed" }],
+      "dependencies": ["recebiveis-pagamentos", "imoveis-locacoes", "despesas"],
+      "algorithms": ["reconciliação candidato×gravado"],
+      "complexity": "medium"
+    },
+    {
+      "name": "patrimonio",
+      "path": "src/pages/Wealth.jsx, src/services/wealthService.js",
+      "purpose": "Bens, investimentos e dívidas com posições datadas e imutáveis",
+      "primary_files": ["src/services/wealthService.js", "src/pages/Wealth.jsx", "supabase/migrations/20260929132757_wealth_positions_security.sql"],
+      "functions": [{ "name": "wealthAtDate", "file": "src/services/wealthService.js", "params": ["assets", "valuations", "date"], "returns": "{rows, totalAssets, debts, net}", "confidence": "confirmed" }],
+      "entities": [{ "name": "WealthAsset", "fields": [{ "name": "kind", "type": "enum", "required": true }], "confidence": "confirmed" }, { "name": "WealthValuation", "fields": [{ "name": "value", "type": "number", "required": true }, { "name": "ownership_percent", "type": "number", "required": true }], "confidence": "confirmed" }],
+      "business_rules": [{ "description": "Posição patrimonial é imutável; só ADMIN acessa", "location": "supabase/migrations/20260929132757_wealth_positions_security.sql", "confidence": "confirmed" }],
+      "dependencies": ["nucleo-dados"],
+      "algorithms": ["última posição até a data"],
+      "complexity": "low"
+    }
+  ]
+}
