@@ -144,4 +144,14 @@ describe('dashboardService', () => {
 
     expect(unit).toMatchObject({ occupancy: 'vaga', rentStatus: '', receivableId: '', outstanding: 0 });
   });
+
+  it('não lista mês vago/perdoado (cancelado) em "Precisa de você"', async () => {
+    const receivable = await repository.create('Receivable', {
+      competence: '2020-02', due_date: '2020-02-10', expected_value: 800, paid_value: 0, status: 'cancelado', active: true,
+    });
+
+    const data = await dashboardService.getDashboardData();
+
+    expect(data.actionItems.some((item) => item.id === receivable.id)).toBe(false);
+  });
 });

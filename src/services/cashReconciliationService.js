@@ -1,14 +1,17 @@
 import { leavesBankAccount } from './personalMovementClassifier.js';
 import { rentPaymentsOnly } from './paymentClassifier.js';
 
-const money = (value) => Number(value || 0);
+import { addMoney, fromCents, subtractMoney, sumMoney, toCents } from './money.js';
+
+// Valores e saldos sempre em centavos (money.js).
+const money = (value) => fromCents(toCents(value));
 
 const confirmed = (row) => ['pago', 'recebido'].includes(row.status);
 const withinWindow = (date, start, end) => Boolean(date) && date > start && (!end || date <= end);
 
 const addDelta = (deltas, accountId, value) => {
   if (!accountId) return;
-  deltas.set(accountId, (deltas.get(accountId) || 0) + value);
+  deltas.set(accountId, addMoney(deltas.get(accountId) || 0, value));
 };
 
 export const buildCashReconciliation = ({
@@ -56,21 +59,21 @@ export const buildCashReconciliation = ({
 
   const rows = accounts.map((account) => {
     const openingBalance = money(account.opening_balance);
-    const calculatedBalance = openingBalance + (deltas.get(account.id) || 0);
+    const calculatedBalance = addMoney(openingBalance, deltas.get(account.id) || 0);
     const actualBalance = money(account.actual_balance);
     return {
       ...account,
       calculatedBalance,
       actualBalance,
-      difference: actualBalance - calculatedBalance,
+      difference: subtractMoney(actualBalance, calculatedBalance),
     };
   });
 
   return {
     accounts: rows,
-    calculatedTotal: rows.reduce((sum, row) => sum + row.calculatedBalance, 0),
-    actualTotal: rows.reduce((sum, row) => sum + row.actualBalance, 0),
-    differenceTotal: rows.reduce((sum, row) => sum + row.difference, 0),
+    calculatedTotal: sumMoney(rows.map((row) => row.calculatedBalance)),
+    actualTotal: sumMoney(rows.map((row) => row.actualBalance)),
+    differenceTotal: sumMoney(rows.map((row) => row.difference)),
   };
 };
 

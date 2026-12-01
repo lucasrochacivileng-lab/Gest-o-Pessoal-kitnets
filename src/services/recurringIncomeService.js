@@ -6,7 +6,7 @@ import { repository } from '../repository/index.js';
 //    dia fixo.
 // 2. Nasce como "previsto": a recorrência é uma projeção; o valor real (que
 //    varia, ex.: 8.99x em vez de 9.000) é confirmado depois virando "recebido"
-//    — só o confirmado entra no caixa (ver cashflowService).
+//    — só o confirmado entra no caixa (ver financialLedger).
 
 // Inclui o contexto na chave para separar salário ('trabalho') de outras
 // rendas recorrentes de mesmo nome em contextos diferentes.

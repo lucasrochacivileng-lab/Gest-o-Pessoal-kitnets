@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { calculateOutstandingValue } from '../services/receivableService.js';
+import { CANCEL_REASONS, RECEIVABLE_STATUS_LABELS } from '../types/receivable.types.js';
 import { repository } from '../../../repository/index.js';
 import { todayLocalISO } from '../../../services/dateUtils.js';
 import { addMoney, subtractMoney, fromCents, toCents } from '../../../services/money.js';
@@ -40,7 +41,7 @@ const calculateNetValue = (values) => {
   return addMoney(subtractMoney(values.paid_value, values.discount), values.fine, values.interest);
 };
 
-export function ReceivableForm({ receivable, contracts, kitnets, tenants, mode = 'payment', onSubmit, onCancel }) {
+export function ReceivableForm({ receivable, contracts, kitnets, tenants, mode = 'payment', onSubmit, onCancel, onCancelMonth, onReopenMonth }) {
   const initializedForm = useRef(null);
   const [values, setValues] = useState(initialValues);
   const [bankAccounts, setBankAccounts] = useState([]);
@@ -143,6 +144,25 @@ export function ReceivableForm({ receivable, contracts, kitnets, tenants, mode =
     }
   }, [selectedValue]);
 
+  const [cancelReason, setCancelReason] = useState('vaga');
+  const isCancelled = receivable?.status === 'cancelado';
+  const hasPayment = toCents(receivable?.paid_value) > 0;
+
+  // Ações de "mês vago / perdoado": gravam só o status, sem passar pelo
+  // formulário de edição.
+  const runMonthAction = async (action) => {
+    if (saving || !action) return;
+    setSaving(true);
+    setSubmitError('');
+    try {
+      await action();
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Nao foi possivel concluir a operacao.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (saving) return;
@@ -206,7 +226,7 @@ export function ReceivableForm({ receivable, contracts, kitnets, tenants, mode =
             </label>
             <label className="text-sm text-slate-600">
               Status
-              <input value={values.status} readOnly className="ds-input mt-2 bg-slate-50" />
+              <input value={RECEIVABLE_STATUS_LABELS[values.status] || values.status} readOnly className="ds-input mt-2 bg-slate-50" />
             </label>
           </div>
         </div>
@@ -282,10 +302,42 @@ export function ReceivableForm({ receivable, contracts, kitnets, tenants, mode =
             </label>
           </div>
         </div> : (
-          <label className="text-sm text-slate-600">
-            Observação
-            <textarea name="notes" value={values.notes} onChange={handleChange} className="ds-input mt-2 bg-slate-50" rows={3} />
-          </label>
+          <>
+            <label className="text-sm text-slate-600">
+              Observação
+              <textarea name="notes" value={values.notes} onChange={handleChange} className="ds-input mt-2 bg-slate-50" rows={3} />
+            </label>
+            {isCancelled ? (
+              <div className="rounded-[var(--radius-lg)] border border-slate-200 bg-slate-50 p-4">
+                <p className="text-sm font-semibold text-slate-900">
+                  Mês não cobrado — {CANCEL_REASONS[receivable.cancel_reason] || 'vago / perdoado'}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">Fica fora do “em atraso”, da previsão e da receita esperada. Reabra se este mês voltar a ser cobrado.</p>
+                <button type="button" disabled={saving} onClick={() => runMonthAction(() => onReopenMonth?.(receivable))} className="mt-3 rounded-[var(--radius-lg)] border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-60">
+                  Reabrir cobrança
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 p-4">
+                <p className="text-sm font-semibold text-amber-900">Não cobrar este mês</p>
+                {hasPayment ? (
+                  <p className="mt-1 text-xs text-amber-900">Este mês já tem pagamento registrado. Para não cobrá-lo, estorne o pagamento em Pagamentos primeiro.</p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-xs text-amber-900">Use quando a unidade ficou vaga ou o aluguel foi perdoado. O mês sai do “em atraso”, dos alertas e da previsão.</p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <select value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} aria-label="Motivo" className="ds-input w-auto bg-white">
+                        {Object.entries(CANCEL_REASONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                      </select>
+                      <button type="button" disabled={saving} onClick={() => runMonthAction(() => onCancelMonth?.(receivable, { reason: cancelReason, notes: values.notes }))} className="rounded-[var(--radius-lg)] bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                        Marcar como vago / perdoado
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
 

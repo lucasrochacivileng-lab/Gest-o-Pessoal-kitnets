@@ -106,7 +106,7 @@ describe('buildForecast', () => {
     expect(result.outgoings.find((row) => row.label.includes('EC LOJA'))).toMatchObject({
       label: 'Nubank - EC LOJA (2/3)',
       value: 999,
-      source: 'cartão importado - revisar',
+      source: 'cartão',
     });
   });
 
@@ -129,7 +129,19 @@ describe('buildForecast', () => {
     expect(result.outgoings[0]).toMatchObject({
       label: 'Santander 7535 - CLARO FLEX (recorrente)',
       value: 39.99,
-      source: 'cartão importado - revisar',
+      source: 'cartão',
     });
+  });
+
+  it('soma a previsão em centavos', () => {
+    const result = buildForecast({
+      ...base,
+      expenses: [
+        { description: 'A', value: 0.1, date: '2027-07-05' },
+        { description: 'B', value: 0.2, date: '2027-07-06' },
+      ],
+    });
+
+    expect(result.totalOut).toBe(0.3);
   });
 });

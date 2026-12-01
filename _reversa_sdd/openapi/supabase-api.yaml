@@ -1,0 +1,201 @@
+openapi: 3.0.3
+info:
+  title: KitManager Pro — API Supabase (RPCs e Edge Function)
+  version: "reversa-2026-12-01"
+  description: |
+    Extraído pelo Reversa a partir de supabase/migrations e supabase/functions.
+    O CRUD genérico usa PostgREST sobre a tabela `records` (não documentado aqui em detalhe).
+    Todas as RPCs exigem JWT de usuário autenticado (Authorization: Bearer <access_token>) e apikey.
+servers:
+  - url: https://ngtazecajkiescyxlqou.supabase.co
+security:
+  - userJwt: []
+paths:
+  /rest/v1/records:
+    get:
+      summary: Listar registros de uma entidade (paginação por cursor em id)
+      parameters:
+        - { name: select, in: query, schema: { type: string, example: "id,active,data" } }
+        - { name: entity, in: query, schema: { type: string, example: "eq.Receivable" } }
+        - { name: active, in: query, schema: { type: string, example: "neq.false" } }
+        - { name: id, in: query, schema: { type: string, example: "gt.<cursor>" } }
+        - { name: order, in: query, schema: { type: string, example: "id.asc" } }
+        - { name: limit, in: query, schema: { type: integer, example: 500 } }
+      responses:
+        "200": { description: Linhas, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/RecordRow" } } } } }
+    post:
+      summary: Criar registro
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/RecordRow" } } } }
+      responses: { "201": { description: Criado } }
+    patch:
+      summary: Atualizar registro (data mesclada no cliente)
+      responses: { "204": { description: Atualizado } }
+  /rest/v1/rpc/register_receivable_payment:
+    post:
+      summary: Baixa idempotente de recebível com recibo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [p_receivable_id, p_payment_id, p_payment_data]
+              properties:
+                p_receivable_id: { type: string }
+                p_payment_id: { type: string }
+                p_payment_data: { $ref: "#/components/schemas/PaymentInput" }
+      responses:
+        "200": { description: Pagamento registrado ou replay, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentResult" } } } }
+        "400": { description: "Erro PAYMENT_* (ver recebiveis-pagamentos/contracts.md)" }
+  /rest/v1/rpc/amend_receivable_payment:
+    post:
+      summary: Corrigir ou estornar pagamento
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [p_payment_id, p_values, p_previous, p_reverse, p_justification]
+              properties:
+                p_payment_id: { type: string }
+                p_values: { $ref: "#/components/schemas/PaymentInput" }
+                p_previous: { type: object, description: Snapshot dos campos editáveis lidos pelo cliente }
+                p_reverse: { type: boolean }
+                p_justification: { type: string, minLength: 1 }
+      responses:
+        "200": { description: "{payment, receivable} ou {payment, idempotentReplay:true}" }
+  /rest/v1/rpc/terminate_rental_contract:
+    post:
+      summary: Encerrar contrato (cancela futuros, multa opcional)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [p_contract_id, p_exit_date, p_launch_fine]
+              properties:
+                p_contract_id: { type: string }
+                p_exit_date: { type: string, format: date }
+                p_launch_fine: { type: boolean }
+      responses:
+        "200":
+          description: Resultado da rescisão
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  canceledReceivables: { type: integer }
+                  fineReceivable: { type: object, nullable: true }
+                  fine:
+                    type: object
+                    properties: { fine: { type: number }, baseFine: { type: number }, fineMonths: { type: number }, totalDays: { type: integer }, remainingDays: { type: integer } }
+  /rest/v1/rpc/export_application_backup:
+    post:
+      summary: Exportar base (somente ADMIN)
+      responses: { "200": { description: "Backup v2 {format, version, created_at, database{records, notifications, transactions}, revision}" } }
+  /rest/v1/rpc/restore_application_backup:
+    post:
+      summary: Restaurar base (somente ADMIN)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [p_backup, p_expected_revision], properties: { p_backup: { type: object }, p_expected_revision: { type: string } } }
+      responses: { "200": { description: "{restored: true, records: n}" } }
+  /rest/v1/rpc/confirm_financial_inbox_transaction:
+    post:
+      summary: Confirmar movimento da caixa de entrada (somente ADMIN)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [p_transaction_id, p_category, p_cost_center]
+              properties:
+                p_transaction_id: { type: string, format: uuid }
+                p_category: { type: string }
+                p_cost_center: { type: string, enum: [kitnets, projetos, pericias, trabalho, pessoal] }
+                p_bank_account_id: { type: string, nullable: true }
+                p_credit_card_id: { type: string, nullable: true }
+                p_due_date: { type: string, format: date, nullable: true }
+      responses: { "200": { description: "{success, transaction_id, record_id, record_entity, already_confirmed}" } }
+  /rest/v1/rpc/confirm_internal_transfer:
+    post:
+      summary: Confirmar transferência entre contas próprias (somente ADMIN)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [p_transaction_id, p_source_account_id, p_destination_account_id], properties: { p_transaction_id: { type: string, format: uuid }, p_source_account_id: { type: string }, p_destination_account_id: { type: string } } }
+      responses: { "200": { description: "{success, transaction_id, record_id, record_entity: BankMovement, already_confirmed}" } }
+  /rest/v1/rpc/unpair_internal_transfer:
+    post:
+      summary: Desfazer pareamento pendente
+      requestBody: { content: { application/json: { schema: { type: object, properties: { p_transaction_id: { type: string, format: uuid } } } } } }
+      responses: { "200": { description: "{success, transaction_id}" } }
+  /rest/v1/rpc/ignore_financial_inbox_transaction:
+    post:
+      summary: Ignorar movimento (e o par, se houver)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { p_transaction_id: { type: string, format: uuid } } } } } }
+      responses: { "200": { description: "{success, transaction_id}" } }
+  /rest/v1/rpc/card_invoice_due_date:
+    post:
+      summary: Vencimento da fatura em que a compra cai
+      requestBody: { content: { application/json: { schema: { type: object, properties: { p_card_id: { type: string }, p_purchase_date: { type: string, format: date } } } } } }
+      responses: { "200": { description: "date ou null" } }
+  /functions/v1/receive-notification:
+    post:
+      summary: Webhook do MacroDroid (notificações bancárias)
+      security: [ { webhookToken: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                package: { type: string, example: com.nu.production }
+                title: { type: string }
+                text: { type: string }
+                received_at: { type: string, format: date-time }
+      responses:
+        "200": { description: "Processado (parsed/duplicate/ignored) — ver caixa-entrada-financeira/contracts.md" }
+        "400": { description: "invalid_json | package_and_content_are_required" }
+        "401": { description: unauthorized }
+        "405": { description: method_not_allowed }
+        "500": { description: "server_not_configured | admin_owner_not_found | notification_insert_failed | transaction_insert_failed" }
+components:
+  securitySchemes:
+    userJwt: { type: http, scheme: bearer, bearerFormat: JWT }
+    webhookToken: { type: http, scheme: bearer, description: "Token cujo SHA-256 é TOKEN_SHA256 na função" }
+  schemas:
+    RecordRow:
+      type: object
+      required: [id, entity, active, data]
+      properties:
+        id: { type: string }
+        entity: { type: string, example: Receivable }
+        active: { type: boolean }
+        data: { type: object, additionalProperties: true }
+    PaymentInput:
+      type: object
+      properties:
+        paid_value: { type: number, minimum: 0 }
+        discount: { type: number, minimum: 0 }
+        fine: { type: number, minimum: 0 }
+        interest: { type: number, minimum: 0 }
+        payment_date: { type: string, format: date }
+        payment_method: { type: string, default: pix }
+        bank_account_id: { type: string }
+        destination_account: { type: string }
+        receipt_url: { type: string }
+        notes: { type: string }
+        justification: { type: string }
+    PaymentResult:
+      type: object
+      properties:
+        schema_version: { type: integer, enum: [1] }
+        payment: { type: object }
+        receivable: { type: object }
+        receipt_number: { type: string, pattern: "^[0-9]{4}-[0-9]{4,}$" }
+        outstanding_value: { type: number }
+        idempotent_replay: { type: boolean }

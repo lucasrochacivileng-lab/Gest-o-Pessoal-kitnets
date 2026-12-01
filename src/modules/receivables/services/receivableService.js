@@ -1,6 +1,6 @@
 import receivableRepository from '../repository/receivableRepository.js';
-import { RECEIVABLE_FILTERS, RECEIVABLE_STATUS } from '../types/receivable.types.js';
-import { addMoney, fromCents, parseMoneyInput, subtractMoney, toCents } from '../../../services/money.js';
+import { CANCEL_REASONS, RECEIVABLE_FILTERS, RECEIVABLE_STATUS } from '../types/receivable.types.js';
+import { addMoney, fromCents, parseMoneyInput, subtractMoney, sumMoney, toCents } from '../../../services/money.js';
 import { todayLocalISO } from '../../../services/dateUtils.js';
 
 const formatDate = (value) => value || '';
@@ -163,18 +163,6 @@ export const receivableService = {
     }).filter((row) => !search || matchesSearch(row, search));
   },
 
-  calculateOverdueValue(receivables) {
-    return receivables
-      .filter((row) => row.status === RECEIVABLE_STATUS.OVERDUE)
-      .reduce((sum, row) => sum + calculateOutstandingValue(row), 0);
-  },
-
-  calculateReceivedValue(receivables) {
-    return receivables
-      .filter((row) => row.status === RECEIVABLE_STATUS.PAID)
-      .reduce((sum, row) => sum + toMoney(row.net_value ?? row.paid_value ?? row.expected_value), 0);
-  },
-
   getSummary(receivables, options = {}) {
     const currentDate = today();
     const referenceMonth = options.month || currentDate.slice(0, 7);
@@ -185,39 +173,15 @@ export const receivableService = {
     const receivedThisMonth = receivables.filter((row) => row.status === RECEIVABLE_STATUS.PAID && row.competence?.startsWith(referenceMonth));
 
     return {
-      toReceiveToday: todayReceivables.reduce((sum, row) => sum + calculateOutstandingValue(row), 0),
-      overdueValue: overdueReceivables.reduce((sum, row) => sum + calculateOutstandingValue(row), 0),
-      next7DaysValue: next7Days.reduce((sum, row) => sum + calculateOutstandingValue(row), 0),
+      toReceiveToday: sumMoney(todayReceivables.map(calculateOutstandingValue)),
+      overdueValue: sumMoney(overdueReceivables.map(calculateOutstandingValue)),
+      next7DaysValue: sumMoney(next7Days.map(calculateOutstandingValue)),
       // "??" e net_value primeiro, igual a calculateReceivedValue e ao
       // financialService.netPaymentValue: "||" faria um pagamento de R$ 0,00
       // intencional (mês perdoado, status pago) cair para o expected_value
       // cheio, inflando "Recebido no mês" — o card divergia do valor real.
-      receivedThisMonthValue: receivedThisMonth.reduce((sum, row) => sum + toMoney(row.net_value ?? row.paid_value ?? row.expected_value), 0),
+      receivedThisMonthValue: sumMoney(receivedThisMonth.map((row) => row.net_value ?? row.paid_value ?? row.expected_value)),
     };
-  },
-
-  getOverdueReceivables(receivables) {
-    return receivables.filter((row) => row.status === RECEIVABLE_STATUS.OVERDUE);
-  },
-
-  getPendingReceivables(receivables) {
-    return receivables.filter((row) => row.status === RECEIVABLE_STATUS.PENDING);
-  },
-
-  getPaidReceivables(receivables) {
-    return receivables.filter((row) => row.status === RECEIVABLE_STATUS.PAID);
-  },
-
-  getReceivablesByKitnet(receivables, kitnetId) {
-    return receivables.filter((row) => row.kitnet?.id === kitnetId);
-  },
-
-  getReceivablesByContract(receivables, contractId) {
-    return receivables.filter((row) => row.contract_id === contractId);
-  },
-
-  getReceivablesByTenant(receivables, tenantId) {
-    return receivables.filter((row) => row.tenant?.id === tenantId);
   },
 
   async generateForCompetence(competence) {
@@ -305,6 +269,36 @@ export const receivableService = {
       status: result.receivable?.status || status,
       receiptNumber: result.receiptNumber || result.payment?.receipt_number,
     };
+  },
+
+  // Marca o mês como não cobrado (unidade vaga ou aluguel perdoado). Só vale
+  // para mês sem nenhum pagamento: com pagamento, o certo é estornar antes,
+  // senão o recebido some do saldo da cobrança sem rastro.
+  async cancelMonth(receivable, { reason = 'vaga', notes } = {}) {
+    if (!receivable?.id) throw new Error('Selecione a cobrança.');
+    if (toCents(receivable.paid_value) > 0) {
+      throw new Error('Este mês já tem pagamento registrado. Estorne o pagamento em Pagamentos antes de marcar como vago ou perdoado.');
+    }
+    if (!CANCEL_REASONS[reason]) throw new Error('Informe se a unidade ficou vaga ou se o mês foi perdoado.');
+    return receivableRepository.update(receivable.id, {
+      status: RECEIVABLE_STATUS.CANCELLED,
+      cancel_reason: reason,
+      canceled_at: new Date().toISOString(),
+      ...(notes !== undefined ? { notes } : {}),
+      updated_at: new Date().toISOString(),
+    });
+  },
+
+  // Desfaz o "vago / perdoado": a cobrança volta a ser devida.
+  async reopenMonth(receivable) {
+    if (!receivable?.id) throw new Error('Selecione a cobrança.');
+    if (receivable.status !== RECEIVABLE_STATUS.CANCELLED) return receivable;
+    return receivableRepository.update(receivable.id, {
+      status: RECEIVABLE_STATUS.PENDING,
+      cancel_reason: '',
+      canceled_at: null,
+      updated_at: new Date().toISOString(),
+    });
   },
 
   async updateReceivable(receivable, payload) {

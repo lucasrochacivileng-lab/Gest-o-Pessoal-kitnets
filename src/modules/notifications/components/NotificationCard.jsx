@@ -1,4 +1,4 @@
-import { ExternalLink, MessageCircle, Send } from 'lucide-react';
+import { ExternalLink, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatDateBR } from '../../../services/dateUtils.js';
 import {
@@ -16,7 +16,7 @@ const statusClass = {
   [NOTIFICATION_STATUS.IGNORED]: 'ds-badge-info',
 };
 
-export function NotificationCard({ notification, onSendNow, onWhatsApp }) {
+export function NotificationCard({ notification, onWhatsApp }) {
   const closed = ['confirmada', 'ignorada', 'resolvida'].includes(notification.status);
   // WhatsApp só faz sentido quando há locatário por trás (aluguel/contrato)
   // e a notificação ainda está em aberto.
@@ -40,7 +40,6 @@ export function NotificationCard({ notification, onSendNow, onWhatsApp }) {
           <p className="mt-1 text-sm text-slate-500">{notification.message}</p>
           <div className="mt-3 grid gap-1 text-xs text-slate-500 md:grid-cols-2">
             <p>Vencimento: {formatDateBR(notification.due_date) || '-'}</p>
-            <p>E-mail: {notification.recipient_email || 'não configurado'}</p>
             <p>Agendado para: {formatDateBR(notification.scheduled_for) || '-'}</p>
             <p>Enviado em: {formatDateBR(notification.sent_at) || '-'}</p>
           </div>
@@ -58,9 +57,6 @@ export function NotificationCard({ notification, onSendNow, onWhatsApp }) {
               <MessageCircle className="h-4 w-4" /> Cobrar no WhatsApp
             </button>
           ) : null}
-          {!closed && <button type="button" onClick={() => onSendNow(notification.id)} className="ds-btn ds-btn-primary">
-            <Send className="h-4 w-4" /> Enviar lembrete agora
-          </button>}
         </div>
       </div>
 

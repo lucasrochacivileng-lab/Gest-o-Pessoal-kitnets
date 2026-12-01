@@ -34,11 +34,6 @@ export const receivableRepository = {
     return rows.map(normalize);
   },
 
-  async getById(id) {
-    const rows = await this.list();
-    return rows.find((row) => row.id === id) || null;
-  },
-
   async create(payload) {
     return appRepository.create(ENTITY, assertValidStatus(payload));
   },
@@ -57,51 +52,6 @@ export const receivableRepository = {
 
   async pay(receivable, paymentPayload) {
     return appRepository.payReceivable(receivable, paymentPayload);
-  },
-
-  async listOverdue() {
-    const rows = await this.list();
-    return rows.filter((row) => row.status === 'vencido');
-  },
-
-  async listPending() {
-    const rows = await this.list();
-    return rows.filter((row) => row.status === 'pendente');
-  },
-
-  async listPaid() {
-    const rows = await this.list();
-    return rows.filter((row) => row.status === 'pago');
-  },
-
-  async listPaymentsByReceivable(receivableId) {
-    const rows = await appRepository.list(PAYMENT_ENTITY);
-    return rows.filter((row) => row.receivable_id === receivableId);
-  },
-
-  async getNextReceiptNumber() {
-    const rows = await appRepository.list(PAYMENT_ENTITY);
-    const year = new Date().getFullYear();
-    const next = rows.filter((row) => String(row.receipt_number || '').startsWith(`${year}-`)).length + 1;
-
-    return `${year}-${String(next).padStart(4, '0')}`;
-  },
-
-  async listByKitnet(kitnetId) {
-    const [rows, contracts] = await Promise.all([this.list(), appRepository.list(CONTRACT_ENTITY)]);
-    const contractIds = contracts.filter((contract) => contract.kitnet_id === kitnetId).map((contract) => contract.id);
-    return rows.filter((row) => contractIds.includes(row.contract_id));
-  },
-
-  async listByContract(contractId) {
-    const rows = await this.list();
-    return rows.filter((row) => row.contract_id === contractId);
-  },
-
-  async listByTenant(tenantId) {
-    const [rows, contracts] = await Promise.all([this.list(), appRepository.list(CONTRACT_ENTITY)]);
-    const contractIds = contracts.filter((contract) => contract.tenant_id === tenantId).map((contract) => contract.id);
-    return rows.filter((row) => contractIds.includes(row.contract_id));
   },
 
   async getBankAccountName(bankAccountId) {

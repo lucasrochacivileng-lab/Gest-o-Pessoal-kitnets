@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ReceivableForm } from './ReceivableForm.jsx';
 
-export function ReceivePaymentDialog({ receivable, contracts, kitnets, tenants, mode = 'payment', onSubmit, onClose }) {
+export function ReceivePaymentDialog({ receivable, contracts, kitnets, tenants, mode = 'payment', onSubmit, onClose, onCancelMonth, onReopenMonth }) {
   const [open, setOpen] = useState(Boolean(receivable));
   const isPaymentMode = mode === 'payment';
 
@@ -23,7 +23,7 @@ export function ReceivePaymentDialog({ receivable, contracts, kitnets, tenants, 
           </div>
           <button onClick={onClose} className="rounded-[var(--radius-lg)] border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Fechar</button>
         </div>
-        <ReceivableForm receivable={receivable} contracts={contracts} kitnets={kitnets} tenants={tenants} mode={mode} onSubmit={onSubmit} onCancel={onClose} />
+        <ReceivableForm receivable={receivable} contracts={contracts} kitnets={kitnets} tenants={tenants} mode={mode} onSubmit={onSubmit} onCancel={onClose} onCancelMonth={onCancelMonth} onReopenMonth={onReopenMonth} />
       </div>
     </div>
   );

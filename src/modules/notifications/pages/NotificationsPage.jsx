@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEntitySync } from '../../../hooks/useEntitySync.js';
-import { Bell, RefreshCw, Send } from 'lucide-react';
+import { Bell, RefreshCw } from 'lucide-react';
 import NotificationCard from '../components/NotificationCard.jsx';
 import NotificationSettings from '../components/NotificationSettings.jsx';
 import notificationService from '../services/notificationService.js';
@@ -75,22 +75,6 @@ export default function NotificationsPage() {
     } catch (error) { setMessage(error.message); }
   };
 
-  const sendPendingNow = async () => {
-    try {
-      const sent = await notificationService.sendPendingNow();
-      setMessage(`${sent.length} lembrete(s) processado(s) em modo local/simulado.`);
-      await load();
-    } catch (error) { setMessage(error.message); }
-  };
-
-  const sendOneNow = async (notificationId) => {
-    try {
-      await notificationService.sendNow(notificationId);
-      setMessage('Lembrete processado em modo local/simulado.');
-      await load();
-    } catch (error) { setMessage(error.message); await load(); }
-  };
-
   const sendWhatsApp = async (notificationId) => {
     // Abre a janela ANTES do trabalho assíncrono para não cair no bloqueador
     // de pop-ups; se algo falhar, ela é fechada.
@@ -121,9 +105,6 @@ export default function NotificationsPage() {
           <button type="button" onClick={generateNotifications} className="ds-btn ds-btn-secondary">
             <RefreshCw className="h-4 w-4" /> Gerar alertas agora
           </button>
-          <button type="button" onClick={sendPendingNow} className="ds-btn ds-btn-primary">
-            <Send className="h-4 w-4" /> Enviar lembretes pendentes
-          </button>
         </>
       )} />
 
@@ -141,7 +122,7 @@ export default function NotificationsPage() {
           <p className="mt-2 text-2xl font-semibold text-slate-900">{summary[NOTIFICATION_STATUS.PENDING] || 0}</p>
         </div>
         <div className="ds-card">
-          <p className="text-sm text-slate-500">Enviadas</p>
+          <p className="text-sm text-slate-500">Cobradas no WhatsApp</p>
           <p className="mt-2 text-2xl font-semibold text-slate-900">{summary[NOTIFICATION_STATUS.SENT] || 0}</p>
         </div>
         <div className="ds-card">
@@ -161,7 +142,7 @@ export default function NotificationsPage() {
               <Bell className="h-5 w-5" /> Central de notificações
             </h2>
             <p className="text-sm text-slate-500">
-              Cobranças de aluguel e contrato podem ser enviadas pelo WhatsApp; o envio por e-mail ainda é simulado.
+              Cobranças de aluguel e contrato são enviadas pelo WhatsApp.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -188,7 +169,6 @@ export default function NotificationsPage() {
               <NotificationCard
                 key={notification.id}
                 notification={notification}
-                onSendNow={sendOneNow}
                 onWhatsApp={sendWhatsApp}
               />
             ))}

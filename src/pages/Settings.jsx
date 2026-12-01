@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, RotateCcw, Save, Upload, Wrench } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { repository } from '../repository/index.js';
 import { applyPaymentMethodFix } from '../services/paymentMethodFixService.js';
 import PageHeader from '../components/ui/PageHeader.jsx';
@@ -10,7 +11,6 @@ const SETTINGS_KEY = '@kitmanager/settings';
 
 const defaultSettings = {
   currency: 'BRL',
-  contractAlertDays: '30',
   whatsappReminders: true,
 };
 
@@ -172,14 +172,10 @@ export default function Settings() {
               <option value="BRL">Real brasileiro (BRL)</option>
             </select>
           </label>
-          <label className="text-sm text-slate-600">
-            Alerta de contrato
-            <select value={settings.contractAlertDays} onChange={(event) => updateSetting('contractAlertDays', event.target.value)} className="ds-input mt-2 bg-slate-50">
-              <option value="30">30 dias antes</option>
-              <option value="60">60 dias antes</option>
-              <option value="30,60">30 e 60 dias antes</option>
-            </select>
-          </label>
+          <p className="text-sm text-slate-600">
+            Alerta de contrato a vencer
+            <Link to="/notificacoes" className="mt-2 block text-blue-700 underline">Ajustar em Notificações → Configuração de alertas</Link>
+          </p>
           <label className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
             <input type="checkbox" checked={settings.whatsappReminders} onChange={(event) => updateSetting('whatsappReminders', event.target.checked)} className="h-5 w-5 rounded border-slate-300 text-emerald-600" />
             Lembretes via WhatsApp

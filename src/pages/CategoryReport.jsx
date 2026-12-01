@@ -46,7 +46,7 @@ export default function CategoryReport() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Gastos por categoria" description="Gastos confirmados por segmento e categoria. Itens em revisão e quitação de faturas ficam fora." />
+      <PageHeader title="Gastos por categoria" description="Gastos confirmados por segmento e categoria. Compras de cartão importadas entram direto; quitação de faturas fica fora." />
 
       <ReportFilters {...filters} setMonth={(value) => { setMonth(value); setSelectedCategory(null); }} />
       {error && <p role="alert">{error} <button onClick={reload}>Tentar novamente</button></p>}
@@ -60,8 +60,7 @@ export default function CategoryReport() {
 
         {report.cardCount ? (
           <p className="mt-2 text-sm text-slate-600">
-            Inclui {money(report.cardTotal)} de cartão em {report.cardCount} lançamento(s)
-            {report.cardReviewCount ? `; ${report.cardReviewCount} em revisão ficaram fora do total` : ''}.
+            Inclui {money(report.cardTotal)} de cartão em {report.cardCount} lançamento(s).
           </p>
         ) : null}
 
