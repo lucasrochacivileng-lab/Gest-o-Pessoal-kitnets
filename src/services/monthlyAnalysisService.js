@@ -9,6 +9,7 @@ export const SPENDING_FILTERS = [
   { key: 'pix', label: 'Pix' },
   { key: 'boleto', label: 'Boleto pago' },
   { key: 'cartao', label: 'Cartão' },
+  { key: 'debito', label: 'Débito' },
   { key: 'pix_cartao', label: 'Pix + Cartão' },
 ];
 

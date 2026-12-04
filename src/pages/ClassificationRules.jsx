@@ -8,16 +8,23 @@ import {
   CLASSIFICATION_OPTIONS,
   RULE_SEGMENT_OPTIONS,
   planRuleUpdates,
+  planTransferUpdates,
 } from '../services/classificationRuleService.js';
 
 const SEGMENT_LABELS = Object.fromEntries(RULE_SEGMENT_OPTIONS.map((s) => [s.value, s.label]));
 const segmentLabel = (value) => (value ? SEGMENT_LABELS[value] || value : '—');
 
 const fields = [
-  { name: 'keyword', label: 'Palavra-chave na descrição', type: 'text', placeholder: 'ex: amazon, leroy, ifood, uber' },
-  { name: 'category', label: 'Classificação a aplicar', type: 'select', options: CLASSIFICATION_OPTIONS },
-  { name: 'segment', label: 'Origem a aplicar (opcional)', type: 'select', options: RULE_SEGMENT_OPTIONS },
-  { name: 'card_name', label: 'Cartão (opcional)', type: 'text', placeholder: 'Vazio = qualquer cartão' },
+  { name: 'keyword', label: 'Palavra-chave na descrição', type: 'text', placeholder: 'ex: amazon, leroy, ifood, uber — ou o nome completo de um familiar' },
+  {
+    name: 'as_transfer',
+    label: 'Conta da família / própria (não é gasto)',
+    type: 'checkbox',
+    help: 'Pix enviado para ou recebido de quem casar a palavra-chave vira transferência: não conta como gasto nem como receita. Use o nome completo da pessoa.',
+  },
+  { name: 'category', label: 'Classificação a aplicar', type: 'select', options: CLASSIFICATION_OPTIONS, visibleWhen: (form) => !form.as_transfer },
+  { name: 'segment', label: 'Origem a aplicar (opcional)', type: 'select', options: RULE_SEGMENT_OPTIONS, visibleWhen: (form) => !form.as_transfer },
+  { name: 'card_name', label: 'Cartão (opcional)', type: 'text', placeholder: 'Vazio = qualquer cartão', visibleWhen: (form) => !form.as_transfer },
   { name: 'priority', label: 'Prioridade (menor roda primeiro)', type: 'number', placeholder: '0', default: 0 },
   { name: 'enabled', label: 'Regra ativa', type: 'checkbox', help: 'Desmarque para desligar a regra sem apagá-la', default: true },
 ];
@@ -25,6 +32,7 @@ const fields = [
 const columns = [
   { field: 'keyword', label: 'Palavra-chave' },
   { field: 'category', label: 'Classificação', formatValue: categoryLabel },
+  { field: 'as_transfer', label: 'Conta da família', formatValue: (value) => (value ? 'Sim — vira transferência' : '') },
   { field: 'segment', label: 'Origem', formatValue: segmentLabel },
   { field: 'card_name', label: 'Cartão' },
   { field: 'priority', label: 'Prioridade', align: 'right' },
@@ -45,15 +53,19 @@ export default function ClassificationRules() {
     try {
       const personal = await repository.list('PersonalIncome');
       const cardTransactions = personal.filter((row) => row.type === 'card_transaction');
-      const updates = planRuleUpdates(rules, cardTransactions);
+      const transferUpdates = planTransferUpdates(rules, personal);
+      const updates = [...planRuleUpdates(rules, cardTransactions), ...transferUpdates];
 
       if (!updates.length) {
         setMessage('Nenhum lançamento precisou mudar — tudo já bate com as regras (ou não há regras ativas).');
         return;
       }
 
+      const transferNote = transferUpdates.length
+        ? ` ${transferUpdates.length} deles são Pix de conta da família e virarão transferência (saem dos gastos/receitas).`
+        : '';
       const confirmed = window.confirm(
-        `${updates.length} lançamento(s) de cartão serão reclassificados pelas regras atuais. Aplicar agora?`,
+        `${updates.length} lançamento(s) serão reclassificados pelas regras atuais.${transferNote} Aplicar agora?`,
       );
       if (!confirmed) return;
 
@@ -82,6 +94,11 @@ export default function ClassificationRules() {
           <strong>ação</strong> (a classificação — e, se quiser, a origem — a aplicar). Ao importar uma fatura, a
           primeira regra que casar manda na classificação; sem regra, vale o classificador automático embutido.
         </p>
+        <p className="mt-2">
+          Marque <strong>Conta da família / própria</strong> para contas que você usa para movimentar dinheiro (ex.: a
+          do seu pai ou da sua esposa): todo Pix enviado para ou recebido dessa pessoa entra como <strong>transferência</strong>,
+          fora dos gastos e das receitas — inclusive os que chegarem depois pela Caixa de Entrada ou por extrato.
+        </p>
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -101,7 +118,7 @@ export default function ClassificationRules() {
   return (
     <EntityPage
       title="Regras de classificação"
-      subtitle="Automatize a classificação das compras de cartão por palavra na descrição."
+      subtitle="Automatize a classificação das compras de cartão e marque as contas da família, cujo Pix não é gasto."
       entity={CLASSIFICATION_RULE_ENTITY}
       fields={fields}
       cardFields={['keyword', 'category']}
