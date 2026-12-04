@@ -57,10 +57,43 @@ export const sortRules = (rules = []) => [...rules].sort((a, b) => (
   || String(a.keyword || '').localeCompare(String(b.keyword || ''))
 ));
 
+// Regra de "conta da família / própria": Pix enviado para ou recebido de quem
+// casar a palavra-chave é dinheiro mudando de conta (ex.: conta do pai ou da
+// esposa usada para movimentar dinheiro) — vira transferência, nunca gasto nem
+// receita. O banco aplica a mesma regra sozinho em todo lançamento novo
+// (trigger records_08_family_transfer); aqui serve para reaplicar aos antigos.
+export const isTransferRule = (rule = {}) => rule.as_transfer === true;
+
+const TRANSFER_SOURCE_TYPES = new Set(['expense', 'income']);
+
+export const findTransferRule = (rules = [], row = {}) => {
+  if (row.active === false || !TRANSFER_SOURCE_TYPES.has(row.type)) return null;
+  // Pix não tem cartão: a regra de família casa só pela descrição.
+  return sortRules(rules.filter(isTransferRule))
+    .find((rule) => ruleMatches({ ...rule, card_name: '' }, row)) || null;
+};
+
+export const planTransferUpdates = (rules = [], rows = []) => rows.reduce((acc, row) => {
+  const rule = findTransferRule(rules, row);
+  if (rule) {
+    acc.push({
+      id: row.id,
+      description: row.description,
+      changes: {
+        type: 'transfer',
+        original_type: row.type,
+        reclassified_reason: `Regra de conta da família: ${rule.keyword}`,
+      },
+    });
+  }
+  return acc;
+}, []);
+
 // Ações da PRIMEIRA regra que casa (por prioridade), ou null. Só devolve as
-// ações efetivamente definidas na regra.
+// ações efetivamente definidas na regra. Regras de conta da família não
+// classificam compras — só transformam Pix em transferência.
 export const applyRules = (rules = [], transaction = {}) => {
-  const match = sortRules(rules).find((rule) => ruleMatches(rule, transaction));
+  const match = sortRules(rules.filter((rule) => !isTransferRule(rule))).find((rule) => ruleMatches(rule, transaction));
   if (!match) return null;
 
   const actions = {};
@@ -94,4 +127,7 @@ export default {
   sortRules,
   applyRules,
   planRuleUpdates,
+  isTransferRule,
+  findTransferRule,
+  planTransferUpdates,
 };

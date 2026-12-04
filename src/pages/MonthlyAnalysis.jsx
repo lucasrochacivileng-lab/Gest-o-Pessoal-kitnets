@@ -4,6 +4,7 @@ import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, L
 import PageHeader from '../components/ui/PageHeader.jsx';
 import ReportFilters from '../components/financial/ReportFilters.jsx';
 import MovementDetails from '../components/financial/MovementDetails.jsx';
+import GroupedMovementDetails from '../components/financial/GroupedMovementDetails.jsx';
 import { useReportFilters } from '../hooks/useReportFilters.js';
 import { useFinancialData } from '../hooks/useFinancialData.js';
 import { buildMonthlyAnalysis, buildSpendingBreakdown, SPENDING_FILTERS } from '../services/monthlyAnalysisService.js';
@@ -23,6 +24,8 @@ export default function MonthlyAnalysis() {
   const [category, setCategory] = useState('');
   const [spendingFilter, setSpendingFilter] = useState('todos');
   const [detailSource, setDetailSource] = useState('confirmed');
+  // Composição em tópicos (forma de pagamento → cartão → lançamentos) ou lista corrida.
+  const [detailView, setDetailView] = useState('topics');
   const result = useMemo(() => data && buildMonthlyAnalysis(data, filters), [data, filters.month, filters.segment]);
   const spending = useMemo(() => buildSpendingBreakdown(result?.spendingItems || [], spendingFilter), [result, spendingFilter]);
   const details = (detailSource === 'spending' ? spending.items : result?.items || [])
@@ -71,7 +74,7 @@ export default function MonthlyAnalysis() {
         </section>
       </div>
       <details className="ds-card"><summary className="cursor-pointer font-semibold">Ver números dos gráficos</summary><div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr><th>Mês</th><th>Entradas</th><th>Gastos</th><th>Resultado</th></tr></thead><tbody>{result.trend.map((r) => <tr key={r.month}><td className="py-2"><button className="text-blue-700 underline" onClick={() => filters.setMonth(r.month)}>{r.label}</button></td><td>{money(r.income)}</td><td>{money(r.expense)}</td><td>{money(r.result)}</td></tr>)}</tbody></table></div></details>
-      <section id="monthly-details" className="ds-card scroll-mt-[calc(22rem+env(safe-area-inset-top))] lg:scroll-mt-52"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Composição do mês{detailSource === 'spending' ? ` · ${spendingLabel}` : ''}{category ? ` · ${spending.categories.find((r) => r.key === category)?.name || category}` : ''}</h2><div className="flex gap-2"><select aria-label="Tipo de movimento" className="ds-input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Entradas e saídas</option><option value="entrada">Entradas</option><option value="saida">Saídas</option></select>{category && <button className="text-blue-700 underline" onClick={() => setCategory('')}>Todas as categorias</button>}</div></div><MovementDetails items={details} month={filters.month} segment={filters.segment} /></section>
+      <section id="monthly-details" className="ds-card scroll-mt-[calc(22rem+env(safe-area-inset-top))] lg:scroll-mt-52"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Composição do mês{detailSource === 'spending' ? ` · ${spendingLabel}` : ''}{category ? ` · ${spending.categories.find((r) => r.key === category)?.name || category}` : ''}</h2><div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-slate-200 p-0.5" role="group" aria-label="Formato da composição">{[['topics', 'Tópicos'], ['list', 'Lista']].map(([value, label]) => <button key={value} type="button" aria-pressed={detailView === value} onClick={() => setDetailView(value)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${detailView === value ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}</div><select aria-label="Tipo de movimento" className="ds-input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Entradas e saídas</option><option value="entrada">Entradas</option><option value="saida">Saídas</option></select>{category && <button className="text-blue-700 underline" onClick={() => setCategory('')}>Todas as categorias</button>}</div></div>{detailView === 'topics' ? <GroupedMovementDetails items={details} month={filters.month} segment={filters.segment} /> : <MovementDetails items={details} month={filters.month} segment={filters.segment} />}</section>
       <p className="text-xs text-slate-500">Atualizado às {updatedAt?.toLocaleTimeString('pt-BR')}. Resultado do mês não é saldo bancário nem valorização patrimonial.</p>
     </>}
   </div>;
