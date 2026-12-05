@@ -360,7 +360,7 @@ export default function CreditCards() {
       const supersededNote = superseded.length
         ? ` ${superseded.length} compra(s) que já tinham chegado por notificação foram substituídas pelo parcelamento da fatura — não contam duas vezes.`
         : '';
-      setMessage(`${selectedRows.length} parcela(s) importada(s). Elas ficaram em Finanças Pessoais como "Revisar".${supersededNote}`);
+      setMessage(`${selectedRows.length} parcela(s) importada(s). Já entram nos totais; se algo estiver errado, edite o lançamento.${supersededNote}`);
       setPreviewRows([]);
       await loadReferenceData();
     } catch (error) {

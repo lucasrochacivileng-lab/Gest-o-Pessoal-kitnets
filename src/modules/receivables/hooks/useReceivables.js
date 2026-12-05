@@ -88,6 +88,16 @@ export function useReceivables() {
     await load();
   }, [load]);
 
+  const cancelMonth = useCallback(async (receivable, options) => {
+    await receivableService.cancelMonth(receivable, options);
+    await load();
+  }, [load]);
+
+  const reopenMonth = useCallback(async (receivable) => {
+    await receivableService.reopenMonth(receivable);
+    await load();
+  }, [load]);
+
   const generate = useCallback(async (competence) => {
     const result = await receivableService.generateForCompetence(competence);
     await load();
@@ -119,6 +129,8 @@ export function useReceivables() {
     generate,
     pay,
     updateReceivable,
+    cancelMonth,
+    reopenMonth,
     remove,
     restore,
     setFilter: (statusFilter) => updateFilter('statusFilter', statusFilter),

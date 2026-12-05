@@ -3,6 +3,7 @@ import { financialService } from '../../../services/financialService';
 import { buildWhatsAppLink } from '../../../services/whatsappService.js';
 import { formatCompetenceBR, formatDateBR } from '../../../services/dateUtils.js';
 import { calculateOutstandingValue } from '../services/receivableService.js';
+import { RECEIVABLE_STATUS_LABELS } from '../types/receivable.types.js';
 
 const readWhatsappPreference = () => {
   if (typeof window === 'undefined') return true;
@@ -21,6 +22,8 @@ export function ReceivableCard({ receivable, onPay, onEdit, onHistory }) {
   const isPending = receivable.status === 'pendente';
   const outstandingValue = calculateOutstandingValue(receivable);
   const isPaid = receivable.status === 'pago';
+  // Mês vago/perdoado não tem nada a receber nem a cobrar.
+  const isClosed = isPaid || receivable.status === 'cancelado';
   const urgencyClass = isOverdue
     ? 'border-red-200 border-l-4 border-l-red-500 bg-red-50'
     : isPending
@@ -63,7 +66,7 @@ export function ReceivableCard({ receivable, onPay, onEdit, onHistory }) {
             {formatCompetenceBR(receivable.competence)} · vence {formatDateBR(receivable.due_date)}
           </p>
           <span className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${statusBadgeClass}`}>
-            {receivable.status}
+            {RECEIVABLE_STATUS_LABELS[receivable.status] || receivable.status}
           </span>
         </div>
         <div className="space-y-0.5 text-right">
@@ -73,12 +76,12 @@ export function ReceivableCard({ receivable, onPay, onEdit, onHistory }) {
         </div>
       </div>
       <div className="mt-3 flex items-center gap-2">
-        {receivable.status !== 'pago' ? (
+        {!isClosed ? (
           <button type="button" onClick={() => onPay(receivable)} className="inline-flex flex-1 items-center justify-center gap-2 rounded-[var(--radius-lg)] bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 sm:flex-none">
             <CheckCircle2 className="h-5 w-5" /> Receber
           </button>
         ) : null}
-        {whatsappEnabled && tenantPhone && receivable.status !== 'pago' ? (
+        {whatsappEnabled && tenantPhone && !isClosed ? (
           <button type="button" onClick={handleWhatsApp} title="Cobrar pelo WhatsApp" aria-label="Cobrar pelo WhatsApp" className="rounded-[var(--radius-lg)] border border-emerald-200 bg-white p-2.5 text-emerald-600 transition hover:bg-emerald-50">
             <MessageCircle className="h-5 w-5" />
           </button>

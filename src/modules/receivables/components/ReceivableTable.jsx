@@ -3,12 +3,14 @@ import { financialService } from '../../../services/financialService';
 import { buildWhatsAppLink } from '../../../services/whatsappService.js';
 import { formatCompetenceBR, formatDateBR } from '../../../services/dateUtils.js';
 import { calculateOutstandingValue } from '../services/receivableService.js';
+import { RECEIVABLE_STATUS_LABELS } from '../types/receivable.types.js';
 
 const STATUS_BADGE = {
   vencido: 'bg-red-100 text-red-700',
   pendente: 'bg-amber-100 text-amber-700',
   pago: 'bg-emerald-100 text-emerald-700',
   parcial: 'bg-blue-100 text-blue-700',
+  cancelado: 'bg-slate-200 text-slate-600',
 };
 
 const readWhatsappPreference = () => {
@@ -48,6 +50,8 @@ export function ReceivableTable({ receivables, onPay, onEdit, onHistory }) {
             const outstandingValue = calculateOutstandingValue(receivable);
             const tenantPhone = receivable.tenant?.whatsapp || receivable.tenant?.phone;
             const isPaid = receivable.status === 'pago';
+            // Mês vago/perdoado não tem nada a receber nem a cobrar.
+            const isClosed = isPaid || receivable.status === 'cancelado';
 
             const handleWhatsApp = () => {
               const message = [
@@ -76,17 +80,17 @@ export function ReceivableTable({ receivables, onPay, onEdit, onHistory }) {
                 </td>
                 <td className="px-4 py-3">
                   <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${STATUS_BADGE[receivable.status] || 'bg-slate-100 text-slate-600'}`}>
-                    {receivable.status}
+                    {RECEIVABLE_STATUS_LABELS[receivable.status] || receivable.status}
                   </span>
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex items-center justify-end gap-1.5">
-                    {!isPaid ? (
+                    {!isClosed ? (
                       <button type="button" onClick={() => onPay(receivable)} title="Receber" aria-label="Receber pagamento" className="rounded-xl bg-emerald-600 p-2 text-white transition hover:bg-emerald-700">
                         <CheckCircle2 className="h-4 w-4" />
                       </button>
                     ) : null}
-                    {whatsappEnabled && tenantPhone && !isPaid ? (
+                    {whatsappEnabled && tenantPhone && !isClosed ? (
                       <button type="button" onClick={handleWhatsApp} title="Cobrar pelo WhatsApp" aria-label="Cobrar pelo WhatsApp" className="rounded-xl border border-emerald-200 p-2 text-emerald-600 transition hover:bg-emerald-50">
                         <MessageCircle className="h-4 w-4" />
                       </button>

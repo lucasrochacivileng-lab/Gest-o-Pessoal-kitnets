@@ -303,4 +303,34 @@ describe('receivableService', () => {
     await expect(receivableService.registerPayment(receivable, { paid_value: 10, discount: 11 }))
       .rejects.toThrow(/valor liquido.*negativo/i);
   });
+
+  it('marca mês sem pagamento como vago/perdoado e reabre a cobrança', async () => {
+    const receivable = await repository.create('Receivable', {
+      competence: '2026-04', due_date: '2026-04-10', expected_value: 800, paid_value: 0, status: 'pendente', active: true,
+    });
+
+    const cancelled = await receivableService.cancelMonth(receivable, { reason: 'perdoado' });
+    expect(cancelled).toMatchObject({ status: RECEIVABLE_STATUS.CANCELLED, cancel_reason: 'perdoado' });
+    expect(getReceivableStatus(cancelled, '2026-09-01')).toBe(RECEIVABLE_STATUS.CANCELLED);
+
+    const reopened = await receivableService.reopenMonth(cancelled);
+    expect(reopened).toMatchObject({ status: RECEIVABLE_STATUS.PENDING, cancel_reason: '' });
+  });
+
+  it('não marca como vago um mês que já tem pagamento', async () => {
+    const receivable = await repository.create('Receivable', {
+      competence: '2026-03', due_date: '2026-03-10', expected_value: 800, paid_value: 300, status: 'parcial', active: true,
+    });
+
+    await expect(receivableService.cancelMonth(receivable, { reason: 'vaga' })).rejects.toThrow(/estorne o pagamento/i);
+  });
+
+  it('soma os cards de resumo em centavos, sem resíduo de ponto flutuante', () => {
+    const today = '2026-07-10';
+    const rows = [0.1, 0.2].map((value, index) => ({
+      id: `c${index}`, status: RECEIVABLE_STATUS.PAID, competence: today.slice(0, 7), net_value: value,
+    }));
+
+    expect(receivableService.getSummary(rows, { month: '2026-07' }).receivedThisMonthValue).toBe(0.3);
+  });
 });

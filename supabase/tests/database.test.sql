@@ -7,6 +7,7 @@
 \ir 0015_anon_records_privileges.sql
 \ir financial_operations.sql
 \ir wealth_positions.sql
+\ir family_transfer_rule.sql
 
 select plan(1);
 select pass('baseline, RLS, auditoria e privilégios validados');

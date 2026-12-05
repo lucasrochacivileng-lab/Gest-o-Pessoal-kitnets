@@ -74,18 +74,21 @@ describe('statementService', () => {
     expect(result.pending[0].label).toBe('Internet');
   });
 
-  it('ignora lançamentos pessoais marcados como revisar/ignorar', () => {
+  it('conta compra de cartão importada (revisar/revisado) e ignora só a ignorada', () => {
     const personal = [
       { id: 'pi1', date: '2026-07-03', type: 'expense', status: 'pago', description: 'Mercado', value: 300 },
       { id: 'pi2', date: '2026-07-04', type: 'card_transaction', status: 'revisar', description: 'Compra cartão', value: 150 },
+      { id: 'pi4', date: '2026-07-04', type: 'card_transaction', status: 'revisado', description: 'Compra notificação', value: 50 },
+      { id: 'pi5', date: '2026-07-04', type: 'card_transaction', status: 'ignorar', description: 'Estornada', value: 70 },
       { id: 'pi3', date: '2026-07-05', type: 'income', status: 'recebido', description: 'Salário', value: 4000 },
     ];
 
     const result = buildStatement({ personal, monthKey: '2026-07' });
 
-    expect(result.movements).toHaveLength(2);
+    expect(result.movements).toHaveLength(4);
+    expect(result.pending).toHaveLength(0);
     expect(result.totalIn).toBe(4000);
-    expect(result.totalOut).toBe(300);
+    expect(result.totalOut).toBe(500);
   });
 
   it('não mostra aplicação financeira como saída', () => {

@@ -2,22 +2,15 @@ import { useNavigate } from 'react-router-dom';
 import { financialService } from '../../services/financialService';
 import { formatDateBR } from '../../services/dateUtils.js';
 
-// Era uma rosquinha de "ocupadas x vagas". Com 10 unidades ela não dizia nada
-// que os cartões logo acima ("Ocupadas 10 de 10", "Vagas 0") já não dissessem —
-// e uma pizza de 2 fatias é sempre pior que o número escrito.
-//
-// No lugar dela, a pergunta que se faz todo dia: QUEM já pagou este mês. Uma
-// linha por unidade, com a situação escrita, clicável para registrar ou
-// conferir o recebimento.
 const RENT_STATUS = {
-  pago: { label: 'Pago', dot: 'bg-emerald-500', chip: 'border-emerald-200 bg-emerald-50 text-emerald-900' },
-  vencido: { label: 'Vencido', dot: 'bg-red-500', chip: 'border-red-200 bg-red-50 text-red-900' },
-  parcial: { label: 'Parcial', dot: 'bg-amber-500', chip: 'border-amber-200 bg-amber-50 text-amber-900' },
-  pendente: { label: 'A vencer', dot: 'bg-slate-400', chip: 'border-slate-200 bg-white text-slate-700' },
+  pago: { label: 'Pago', dot: 'bg-emerald-500', chip: 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200' },
+  vencido: { label: 'Vencido', dot: 'bg-red-500', chip: 'border-red-200 bg-red-50 text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200' },
+  parcial: { label: 'Parcial', dot: 'bg-amber-500', chip: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200' },
+  pendente: { label: 'A vencer', dot: 'bg-slate-400', chip: 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200' },
 };
 
-const VACANT = { label: 'Vaga', dot: 'bg-orange-500', chip: 'border-orange-200 bg-orange-50 text-orange-900' };
-const NO_CHARGE = { label: 'Sem cobrança no mês', dot: 'bg-slate-300', chip: 'border-slate-200 bg-slate-50 text-slate-600' };
+const VACANT = { label: 'Vaga', dot: 'bg-orange-500', chip: 'border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-orange-200' };
+const NO_CHARGE = { label: 'Sem cobrança no mês', dot: 'bg-slate-300', chip: 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400' };
 
 const appearanceOf = (unit) => {
   if (unit.rentStatus) return RENT_STATUS[unit.rentStatus] || NO_CHARGE;
@@ -35,22 +28,41 @@ export function OccupancyChart({ units = [], occupied = 0, vacant = 0, totalKitn
   const navigate = useNavigate();
   const others = Math.max(0, totalKitnets - occupied - vacant);
   const paid = units.filter((unit) => unit.rentStatus === 'pago').length;
+  const overdue = units.filter((unit) => unit.rentStatus === 'vencido').length;
+  const partial = units.filter((unit) => unit.rentStatus === 'parcial').length;
+  const pending = units.filter((unit) => unit.rentStatus === 'pendente').length;
   const charged = units.filter((unit) => unit.rentStatus).length;
+  const paidPct = charged > 0 ? Math.round((paid / charged) * 100) : 0;
 
   const open = (unit) => {
-    // Sem recebível gerado não há o que registrar: leva para a unidade.
     navigate(unit.receivableId ? `/recebimentos/${unit.receivableId}` : '/kitnets');
   };
 
   return (
-    <div className="rounded-[var(--radius-lg)] border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold text-slate-900">Aluguéis do mês</h3>
-        <span className="text-xs text-slate-500">toque para abrir</span>
+    <div className="rounded-[var(--radius-lg)] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold text-slate-900 dark:text-slate-100">Aluguéis do mês</h3>
+          {charged > 0 ? (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              {paidPct}% recebido
+            </span>
+          ) : null}
+        </div>
+        <span className="text-xs text-slate-500 dark:text-slate-400">toque para abrir</span>
       </div>
-      <p className="mb-4 text-xs text-slate-500">
-        {charged > 0 ? `${paid} de ${charged} já recebidos.` : 'Nenhuma cobrança gerada neste mês.'}
+      <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+        {charged > 0 ? `${paid} de ${charged} já recebidos${overdue > 0 ? ` · ${overdue} vencido(s)` : ''}.` : 'Nenhuma cobrança gerada neste mês.'}
       </p>
+
+      {charged > 0 ? (
+        <div className="mb-4 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-label="Progresso dos aluguéis do mês">
+          {paid > 0 ? <div className="bg-emerald-500 transition-all" style={{ width: `${(paid / charged) * 100}%` }} title={`Pagos: ${paid}`} /> : null}
+          {partial > 0 ? <div className="bg-amber-400 transition-all" style={{ width: `${(partial / charged) * 100}%` }} title={`Parciais: ${partial}`} /> : null}
+          {pending > 0 ? <div className="bg-slate-300 dark:bg-slate-600 transition-all" style={{ width: `${(pending / charged) * 100}%` }} title={`A vencer: ${pending}`} /> : null}
+          {overdue > 0 ? <div className="bg-red-500 transition-all" style={{ width: `${(overdue / charged) * 100}%` }} title={`Vencidos: ${overdue}`} /> : null}
+        </div>
+      ) : null}
 
       {units.length ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -64,7 +76,6 @@ export function OccupancyChart({ units = [], occupied = 0, vacant = 0, totalKitn
                 onClick={() => open(unit)}
                 className={`flex min-h-11 items-center gap-2.5 rounded-[var(--radius-lg)] border px-3 py-2.5 text-left text-sm transition hover:brightness-95 ${look.chip}`}
               >
-                {/* A cor nunca vai sozinha: a situação está escrita ao lado. */}
                 <span className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${look.dot}`} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{unit.name || 'Kitnet'}</span>
@@ -82,7 +93,7 @@ export function OccupancyChart({ units = [], occupied = 0, vacant = 0, totalKitn
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+      <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
         <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />Ocupadas ({occupied})</span>
         <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-orange-500" />Vagas ({vacant})</span>
         {others > 0 ? <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" />Outras ({others})</span> : null}

@@ -1,5 +1,4 @@
 import { repository } from '../../../repository/index.js';
-import notificationDeliveryService from './notificationDeliveryService.js';
 import receivableService, { calculateOutstandingValue } from '../../receivables/services/receivableService.js';
 import { buildWhatsAppLink } from '../../../services/whatsappService.js';
 import { formatDateBR, todayLocalISO } from '../../../services/dateUtils.js';
@@ -17,9 +16,6 @@ export const defaultNotificationSettings = {
   expenseAlertDays: '3',
   rentAlertDays: '5',
   contractAlertDays: '30,60',
-  defaultRecipientEmail: '',
-  emailEnabled: false,
-  pushEnabled: false,
 };
 
 const todayString = () => todayLocalISO();
@@ -66,17 +62,40 @@ export const buildDeepLink = (entity, id) => {
   return `${routes[entity] || '/notificacoes'}/${id}`;
 };
 
+// A janela de "contrato a vencer" já foi configurada em dois lugares
+// (Configurações e Notificações), que não se falavam. Agora só existe esta.
+// Quem tinha ajustado só em Configurações herda aquele valor.
+const LEGACY_SETTINGS_KEY = '@kitmanager/settings';
+
+const readLegacyContractAlertDays = () => {
+  try {
+    return JSON.parse(window.localStorage.getItem(LEGACY_SETTINGS_KEY) || '{}').contractAlertDays || '';
+  } catch {
+    return '';
+  }
+};
+
 export const readNotificationSettings = () => {
   if (typeof window === 'undefined') return defaultNotificationSettings;
 
   try {
+    const stored = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}');
+    const legacyContractDays = stored.contractAlertDays ? '' : readLegacyContractAlertDays();
     return {
       ...defaultNotificationSettings,
-      ...JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || '{}'),
+      ...(legacyContractDays ? { contractAlertDays: legacyContractDays } : {}),
+      ...stored,
     };
   } catch {
     return defaultNotificationSettings;
   }
+};
+
+/** Maior antecedência (em dias) configurada para "contrato a vencer". */
+export const readContractAlertDays = () => {
+  const values = String(readNotificationSettings().contractAlertDays || '')
+    .split(',').map((value) => Number(value.trim())).filter((value) => Number.isFinite(value) && value > 0);
+  return values.length ? Math.max(...values) : 30;
 };
 
 export const writeNotificationSettings = (settings) => {
@@ -138,7 +157,6 @@ const buildExpenseCandidate = (expense, settings, currentDate) => {
     entity_id: expense.id,
     title,
     message,
-    recipient_email: settings.defaultRecipientEmail,
     due_date: dueDate,
     deep_link: buildDeepLink(NOTIFICATION_ENTITY.EXPENSE, expense.id),
     scheduled_for: currentDate,
@@ -174,7 +192,6 @@ const buildReceivableCandidate = (receivable, contracts, tenants, kitnets, setti
     entity_id: receivable.id,
     title,
     message,
-    recipient_email: tenant?.email || settings.defaultRecipientEmail,
     due_date: dueDate,
     deep_link: buildDeepLink(NOTIFICATION_ENTITY.RECEIVABLE, receivable.id),
     scheduled_for: currentDate,
@@ -198,7 +215,6 @@ const buildContractCandidate = (contract, tenants, kitnets, settings, currentDat
     entity_id: contract.id,
     title,
     message,
-    recipient_email: tenant?.email || settings.defaultRecipientEmail,
     due_date: dueDate,
     deep_link: buildDeepLink(NOTIFICATION_ENTITY.CONTRACT, contract.id),
     scheduled_for: currentDate,
@@ -246,7 +262,6 @@ const buildContractAdjustCandidate = (contract, tenants, kitnets, settings, curr
     entity_id: contract.id,
     title,
     message,
-    recipient_email: settings.defaultRecipientEmail,
     due_date: adjustDate,
     deep_link: buildDeepLink(NOTIFICATION_ENTITY.CONTRACT, contract.id),
     scheduled_for: currentDate,
@@ -278,7 +293,6 @@ const buildProjectPaymentCandidate = (row, entity, settings, currentDate) => {
     entity_id: row.id,
     title,
     message,
-    recipient_email: settings.defaultRecipientEmail,
     due_date: expectedDate,
     deep_link: buildDeepLink(entity, row.id),
     scheduled_for: currentDate,
@@ -550,50 +564,6 @@ export const notificationService = {
     });
     await createEvent(notificationId, NOTIFICATION_EVENT.SENT, `Cobrança aberta no WhatsApp${tenantName ? ` de ${tenantName}` : ''}.`);
     return updated;
-  },
-
-  async sendNow(notificationId) {
-    await this.syncWithRegisteredData();
-    const notifications = await repository.list('Notification');
-    const notification = notifications.find((item) => item.id === notificationId);
-
-    if (!notification) {
-      throw new Error('Notificação não encontrada.');
-    }
-    if (isClosed(notification)) throw new Error('Esta pendência já foi resolvida. Atualize a central.');
-
-    try {
-      const result = await notificationDeliveryService.sendEmail(notification);
-      const updated = await repository.update('Notification', notification.id, {
-        status: NOTIFICATION_STATUS.SENT,
-        sent_at: new Date().toISOString(),
-        delivery_payload: result.payload,
-        error_message: '',
-      });
-      await createEvent(notification.id, NOTIFICATION_EVENT.SENT, result.message);
-      return updated;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Erro ao enviar lembrete.';
-      const updated = await repository.update('Notification', notification.id, {
-        status: NOTIFICATION_STATUS.ERROR,
-        error_message: message,
-      });
-      await createEvent(notification.id, NOTIFICATION_EVENT.ERROR, message);
-      return updated;
-    }
-  },
-
-  async sendPendingNow() {
-    await this.syncWithRegisteredData();
-    const notifications = await repository.list('Notification');
-    const pending = notifications.filter((notification) => notification.status === NOTIFICATION_STATUS.PENDING);
-    const sent = [];
-
-    for (const notification of pending) {
-      sent.push(await this.sendNow(notification.id));
-    }
-
-    return sent;
   },
 
   async markOpenedByTarget(entity, id) {

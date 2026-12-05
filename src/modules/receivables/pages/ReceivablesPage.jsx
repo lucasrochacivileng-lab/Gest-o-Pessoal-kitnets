@@ -96,6 +96,8 @@ export default function ReceivablesPage() {
     pay,
     generate,
     updateReceivable,
+    cancelMonth,
+    reopenMonth,
     setFilter,
     setKitnetFilter,
     setContractFilter,
@@ -163,6 +165,16 @@ export default function ReceivablesPage() {
 
   const handleEditSubmit = async (payload) => {
     await updateReceivable(editingReceivable, payload);
+    setEditingReceivable(null);
+  };
+
+  const handleCancelMonth = async (receivable, options) => {
+    await cancelMonth(receivable, options);
+    setEditingReceivable(null);
+  };
+
+  const handleReopenMonth = async (receivable) => {
+    await reopenMonth(receivable);
     setEditingReceivable(null);
   };
 
@@ -284,6 +296,8 @@ export default function ReceivablesPage() {
         tenants={tenants}
         mode="edit"
         onSubmit={handleEditSubmit}
+        onCancelMonth={handleCancelMonth}
+        onReopenMonth={handleReopenMonth}
         onClose={() => setEditingReceivable(null)}
       />
       <ReceivableHistoryDialog receivable={historyReceivable} onClose={() => setHistoryReceivable(null)} />

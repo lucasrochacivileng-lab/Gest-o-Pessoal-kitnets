@@ -7,13 +7,17 @@ import { fromCents, toCents, sumMoney, subtractMoney } from './money.js';
 
 export function spendingMethod(row = {}) {
   if (row.type === 'card_transaction') return 'cartao';
+  const description = String(row.description || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // "Compra no débito" vem do extrato e às vezes foi gravada com forma 'pix':
+  // a descrição do banco é a informação mais confiável.
+  if (/^compra no debito\b/.test(description)) return 'debito';
   const method = String(row.payment_method || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (method.includes('pix')) return 'pix';
   if (method.includes('boleto')) return 'boleto';
+  if (method.includes('debito')) return 'debito';
   if (method.includes('cartao') || method.includes('credito')) return 'cartao';
-  const description = String(row.description || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (/^pix\b/.test(description)) return 'pix';
-  if (/^boleto\b/.test(description)) return 'boleto';
+  if (/^(pix|transferencia enviada pelo pix)\b/.test(description)) return 'pix';
+  if (/^(boleto|pagamento de boleto)\b/.test(description)) return 'boleto';
   return 'outros';
 }
 
@@ -31,6 +35,7 @@ export function buildFinancialLedger({ payments = [], expenses = [], personal = 
       costType: row.cost_type || (row.context === 'obra' ? 'investimento' : 'custeio'),
       legacySegment: kind === 'saida' && !row.segment && !row.context,
       card: row.type === 'card_transaction',
+      cardName: row.type === 'card_transaction' ? (row.card_name || '') : '',
       paymentMethod: spendingMethod(row),
     });
   };

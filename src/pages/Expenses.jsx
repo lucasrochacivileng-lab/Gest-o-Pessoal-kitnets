@@ -248,7 +248,7 @@ function CardInvoicesPanel({
         <SummaryCard
           label="Investimento/financiamento"
           value={summary.investmentTotal}
-          sub={`${summary.reviewCount} item(ns) a revisar`}
+          sub="parcelas de cartão neste mês"
           active={selectedInvoiceView === 'investimento'}
           onClick={() => onSelectInvoiceView(selectedInvoiceView === 'investimento' ? '' : 'investimento')}
         />
@@ -279,7 +279,6 @@ function CardInvoicesPanel({
                   <p className="font-semibold text-slate-900">{invoice.cardName}</p>
                   <p className="mt-1 text-xs text-slate-500">Vencimento {formatDateBR(invoice.dueDate)}</p>
                 </div>
-                {invoice.reviewCount ? <span className="ds-badge ds-badge-warning">{invoice.reviewCount} revisar</span> : <span className="ds-badge ds-badge-success">ok</span>}
               </div>
               <p className="mt-3 text-xl font-semibold text-slate-900">{financialService.formatCurrency(invoice.total)}</p>
               <p className="mt-1 text-xs text-slate-500">
@@ -323,7 +322,6 @@ function CardInvoicesPanel({
                 <th className="px-4 py-3">Tipo</th>
                 <th className="px-4 py-3">Parcela</th>
                 <th className="px-4 py-3 text-right">Valor</th>
-                <th className="px-4 py-3">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -350,9 +348,6 @@ function CardInvoicesPanel({
                   <td className="px-4 py-3 text-slate-600">{COST_TYPE_LABELS[item.costType] || item.costType}</td>
                   <td className="px-4 py-3 text-slate-600">{item.installment || '—'}</td>
                   <td className="px-4 py-3 text-right font-semibold text-slate-900">{financialService.formatCurrency(item.value)}</td>
-                  <td className="px-4 py-3">
-                    <span className={`ds-badge ${item.status === 'pago' ? 'ds-badge-success' : 'ds-badge-warning'}`}>{item.status || 'revisar'}</span>
-                  </td>
                 </tr>
               ))}
             </tbody>

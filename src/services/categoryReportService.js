@@ -1,5 +1,5 @@
 import { buildFinancialLedger, selectLedger } from './financialLedger.js';
-import { movementDate } from './financialClassification.js';
+import { movementDate, isConfirmed } from './financialClassification.js';
 import { addMoney, sumMoney } from './money.js';
 import { isPersonalExpense } from './personalMovementClassifier.js';
 import { resolveExpenseSegment } from './segmentConsolidationService.js';
@@ -51,12 +51,12 @@ export const buildCategoryReport = ({ expenses = [], personal = [], month, segme
   const grandTotal = sumMoney(items.map(r=>r.value));
   const candidates = [...expenses.map(r=>({...r, entity:'Expense'})), ...personal.filter(r=>isPersonalExpense(r)||r.type==='transfer').map(r=>({...r, entity:'PersonalIncome'}))];
   const excluded = candidates.filter(r=>r.active!==false && monthOf(movementDate(r))===month && (!segment || resolveExpenseSegment(r,r.entity==='Expense'?'kitnets':'pessoal')===segment))
-    .filter(r=>r.type==='transfer' || (r.entity==='Expense' ? r.status!=='pago' : !['pago','recebido'].includes(r.status)))
-    .map(r=>({ ...r, reason: r.type==='transfer'?'Transferência / ajuste de saldo': r.status==='revisar'?'Aguardando revisão': 'Status: '+(r.status||'não informado') }));
+    .filter(r=>r.type==='transfer' || (r.entity==='Expense' ? r.status!=='pago' : !isConfirmed(r)))
+    .map(r=>({ ...r, reason: r.type==='transfer'?'Transferência / ajuste de saldo': 'Status: '+(r.status||'não informado') }));
   const cards = items.filter(r=>r.card);
   return { rows: rows.map(r=>({...r,share:grandTotal?r.total/grandTotal:0})), grandTotal,
     cardTotal:sumMoney(cards.map(r=>r.value)),cardCount:cards.length,
-    cardReviewCount:excluded.filter(r=>r.type==='card_transaction'&&r.status==='revisar').length,excluded };
+    excluded };
 };
 export const buildCategoryTrend = ({ expenses = [], personal = [], months = [], category = null, segment = '' }) => months.map(month=>{
   const report = buildCategoryReport({expenses,personal,month,segment});

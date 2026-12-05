@@ -427,14 +427,16 @@ export const buildInstallmentPreview = ({
         // cobrança e a devolução, e sumir com ela faria a fatura importada
         // divergir da fatura do banco sem explicação. Ignorada, ela aparece na
         // lista mas fica fora do total (ver isCardTransaction).
-        status: transaction.refunded ? 'ignorar' : 'revisar',
+        // Sem etapa de revisão: a compra da fatura já conta como gasto.
+        // Se algo vier errado, o usuário corrige o lançamento direto.
+        status: transaction.refunded ? 'ignorar' : 'pago',
         recurring: false,
         kitnet_id: matchKitnetId(transaction.description, kitnets),
         expert_report_id: '',
         project_id: '',
         notes: transaction.refunded
           ? `Estornada na propria fatura${transaction.refund_date ? ` em ${transaction.refund_date}` : ''}. Ignorada para nao somar no caixa.`
-          : 'Importado de fatura de cartao. Revisar segmento/categoria antes de confirmar no caixa.',
+          : 'Importado de fatura de cartao. Ja conta no caixa.',
       };
 
       item.origin_hash = buildOriginHash(item);

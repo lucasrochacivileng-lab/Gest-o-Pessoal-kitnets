@@ -1,0 +1,107 @@
+{
+  "generated_at": "2026-12-01T12:00:00Z",
+  "project_root": ".",
+  "languages": [
+    { "name": "JavaScript (JSX)", "extensions": [".jsx"], "file_count": 68 },
+    { "name": "JavaScript", "extensions": [".js"], "file_count": 97 },
+    { "name": "TypeScript", "extensions": [".ts"], "file_count": 7 },
+    { "name": "SQL (PostgreSQL / plpgsql)", "extensions": [".sql"], "file_count": 27 },
+    { "name": "CSS", "extensions": [".css"], "file_count": 5 }
+  ],
+  "primary_language": "JavaScript (React JSX)",
+  "frameworks": [
+    { "name": "React", "version": "^18.3.1", "source": "package.json" },
+    { "name": "React Router DOM", "version": "^6.28.1", "source": "package.json" },
+    { "name": "Vite", "version": "^5.4.11", "source": "package.json" },
+    { "name": "vite-plugin-pwa", "version": "^1.3.0", "source": "package.json" },
+    { "name": "Tailwind CSS", "version": "^3.4.17", "source": "package.json" },
+    { "name": "Recharts", "version": "^3.3.0", "source": "package.json" },
+    { "name": "@supabase/supabase-js", "version": "^2.110.0", "source": "package.json" },
+    { "name": "xlsx (SheetJS)", "version": "^0.18.5", "source": "package.json" },
+    { "name": "date-fns", "version": "^4.1.0", "source": "package.json" },
+    { "name": "lucide-react", "version": "^0.468.0", "source": "package.json" },
+    { "name": "Vitest", "version": "^2.1.8", "source": "package.json" },
+    { "name": "Supabase Edge Functions (Deno)", "version": "supabase-js@2 (jsr)", "source": "supabase/functions/receive-notification/index.ts" },
+    { "name": "PostgreSQL + pgTAP (Supabase CLI)", "version": "n/d", "source": "supabase/config.toml, supabase/tests" }
+  ],
+  "package_manager": "pnpm 11.7.0 (packageManager) — CI usa npm ci",
+  "entry_points": [
+    { "path": "index.html", "type": "html_shell" },
+    { "path": "src/main.jsx", "type": "app_entry" },
+    { "path": "src/app/App.jsx", "type": "auth_gate" },
+    { "path": "src/app/routes/AppRoutes.jsx", "type": "router" },
+    { "path": "src/pwa/registerServiceWorker.js", "type": "pwa_service_worker" },
+    { "path": "supabase/functions/receive-notification/index.ts", "type": "edge_function_http" }
+  ],
+  "config_files": [
+    "package.json", "vite.config.js", "vitest.config.js", "tailwind.config.js", "postcss.config.js",
+    ".env.example", "vercel.json", ".mcp.json", ".npmrc", "pnpm-workspace.yaml", "supabase/config.toml"
+  ],
+  "ci_cd": [
+    ".github/workflows/pull-request.yml",
+    ".github/workflows/supabase-database.yml",
+    ".github/workflows/manter-supabase-ativo.yml"
+  ],
+  "hosting": { "frontend": "Vercel (SPA rewrite em vercel.json)", "backend": "Supabase projeto ngtazecajkiescyxlqou" },
+  "database_hints": [
+    { "path": "supabase/migrations/", "type": "migrations_dir", "count": 19 },
+    { "path": "supabase/tests/", "type": "pgtap_tests", "count": 6 },
+    { "path": "supabase/seed.sql", "type": "seed" },
+    { "path": "supabase/fixes/2026-07-11_forma_pagamento_boleto_pix.sql", "type": "manual_fix" },
+    { "path": "src/data/mockData.js", "type": "local_seed" }
+  ],
+  "test_framework": "Vitest (frontend) + pgTAP (banco) + Deno test (edge function)",
+  "test_file_count": 46,
+  "modules": [
+    "nucleo-dados",
+    "imoveis-locacoes",
+    "recebiveis-pagamentos",
+    "despesas",
+    "cartoes",
+    "caixa-entrada-financeira",
+    "receitas-financas-pessoais",
+    "relatorios-indicadores",
+    "notificacoes",
+    "patrimonio"
+  ],
+  "module_paths": {
+    "nucleo-dados": ["src/repository/", "src/services/localClient.js", "src/services/supabaseDataClient.js", "src/services/supabaseClient.js", "src/services/realtimeSync.js", "src/services/remoteBackupService.js", "src/services/backupValidation.js", "src/services/money.js", "src/services/dateUtils.js", "src/app/providers/AuthProvider.jsx", "src/components/ui/EntityPage.jsx", "src/pages/Settings.jsx"],
+    "imoveis-locacoes": ["src/modules/kitnets/", "src/modules/contracts/", "src/modules/tenants/", "src/services/rentalDocumentService.js", "src/pages/Documents.jsx", "src/pages/ConstructionPage.jsx"],
+    "recebiveis-pagamentos": ["src/modules/receivables/", "src/services/financialMutations.js", "src/pages/Payments.jsx"],
+    "despesas": ["src/pages/Expenses.jsx", "src/pages/expenses/AddExpenseModal.jsx", "src/services/recurringExpenseService.js", "src/services/duplicateCheckService.js", "src/services/paymentMethodFixService.js", "src/services/categoryCatalog.js"],
+    "cartoes": ["src/pages/CreditCards.jsx", "src/services/cardCycleService.js", "src/services/cardInvoiceService.js", "src/services/cardBalanceService.js", "src/services/cardStatementImportService.js", "src/services/classificationRuleService.js", "src/services/notificationPurchaseMatchService.js", "src/pages/ClassificationRules.jsx"],
+    "caixa-entrada-financeira": ["src/pages/FinancialInbox.jsx", "src/services/financialInboxService.js", "src/services/bankStatementImportService.js", "supabase/functions/receive-notification/"],
+    "receitas-financas-pessoais": ["src/pages/Income.jsx", "src/pages/income/AddIncomeModal.jsx", "src/pages/PersonalFinances.jsx", "src/pages/ExpertReports.jsx", "src/pages/ComplementaryProjects.jsx", "src/services/recurringIncomeService.js", "src/services/incomeInboxService.js", "src/modules/receivables/services/extraIncomeService.js"],
+    "relatorios-indicadores": ["src/services/financialLedger.js", "src/services/monthlyAnalysisService.js", "src/services/segmentConsolidationService.js", "src/services/kitnetResultService.js", "src/services/categoryReportService.js", "src/services/forecastService.js", "src/services/statementService.js", "src/services/cashReconciliationService.js", "src/services/dashboardService.ts", "src/pages/MonthlyAnalysis.jsx", "src/pages/Consolidated.jsx", "src/pages/KitnetResult.jsx", "src/pages/CategoryReport.jsx", "src/pages/Forecast.jsx", "src/pages/Reports.jsx", "src/pages/Statement.jsx", "src/pages/CashReconciliation.jsx", "src/modules/dashboard/"],
+    "notificacoes": ["src/modules/notifications/", "src/services/whatsappService.js"],
+    "patrimonio": ["src/pages/Wealth.jsx", "src/services/wealthService.js", "supabase/migrations/20260929132757_wealth_positions_security.sql"]
+  },
+  "external_integrations": [
+    { "name": "Supabase Auth", "type": "auth", "evidence": "src/app/providers/AuthProvider.jsx" },
+    { "name": "Supabase PostgREST + RPC", "type": "data_api", "evidence": "src/services/supabaseDataClient.js" },
+    { "name": "Supabase Realtime", "type": "websocket", "evidence": "src/services/realtimeSync.js" },
+    { "name": "Supabase Storage (bucket documents)", "type": "object_storage", "evidence": "src/services/rentalDocumentService.js" },
+    { "name": "MacroDroid (celular Android)", "type": "webhook_inbound", "evidence": "supabase/functions/receive-notification/index.ts" },
+    { "name": "WhatsApp (links wa.me)", "type": "deep_link", "evidence": "src/services/whatsappService.js" },
+    { "name": "Extrato Nubank CSV / faturas XLSX-CSV", "type": "file_import", "evidence": "src/services/bankStatementImportService.js, src/services/cardStatementImportService.js" },
+    { "name": "Vercel", "type": "hosting", "evidence": "vercel.json" },
+    { "name": "GitHub Actions", "type": "ci", "evidence": ".github/workflows/" }
+  ],
+  "total_files": 212,
+  "dead_code_candidates": [
+    "src/pages/Tenants.jsx",
+    "src/pages/GenericModule.jsx",
+    "src/modules/tenants/pages/index.jsx",
+    "src/components/dashboard/OverdueAlert.jsx",
+    "src/services/cashflowService.js"
+  ],
+  "organization_suggestion": {
+    "granularity": "module",
+    "rationale": "O código já é organizado por domínio de negócio (src/modules/receivables, contracts, kitnets, notifications) e os serviços em src/services agrupam-se em domínios claros (cartões, despesas, relatórios, caixa de entrada); as rotas são apenas telas, não contratos HTTP.",
+    "signals": [
+      { "type": "top_level_domain_folders", "evidence": ["src/modules/receivables/", "src/modules/contracts/", "src/modules/kitnets/", "src/modules/notifications/", "src/modules/dashboard/", "src/modules/tenants/"] },
+      { "type": "centralized_routing", "evidence": ["src/app/routes/AppRoutes.jsx"] }
+    ],
+    "features": []
+  }
+}

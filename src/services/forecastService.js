@@ -1,7 +1,10 @@
 import { isPersonalTransfer } from './personalMovementClassifier.js';
 import { RECEIVABLE_STATUS } from '../modules/receivables/types/receivable.types.js';
 
-const toMoney = (value) => Number(value || 0);
+import { fromCents, toCents, subtractMoney, sumMoney } from './money.js';
+
+// Valores sempre arredondados a centavos (money.js), nunca soma em ponto flutuante.
+const toMoney = (value) => fromCents(toCents(value));
 const monthOf = (date) => String(date || '').slice(0, 7);
 
 // Data prevista dentro do mês alvo, reaproveitando o dia de um lançamento base.
@@ -71,7 +74,7 @@ export const buildForecast = ({
       } else if (receivable.status === 'pago') {
         incomes.push({ label, value: toMoney(receivable.paid_value ?? receivable.expected_value), source: 'já recebido', received: true, date: receivable.due_date || contractDueDate });
       } else {
-        incomes.push({ label, value: Math.max(toMoney(receivable.expected_value) - toMoney(receivable.paid_value), 0), source: 'aluguel lançado', date: receivable.due_date || contractDueDate });
+        incomes.push({ label, value: Math.max(subtractMoney(receivable.expected_value, receivable.paid_value), 0), source: 'aluguel lançado', date: receivable.due_date || contractDueDate });
       }
     });
 
@@ -105,7 +108,7 @@ export const buildForecast = ({
     outgoings.push({
       label: `${row.card_name || 'Cartão'} - ${row.description || row.category} (recorrente)`,
       value: toMoney(row.value),
-      source: row.status === 'revisar' ? 'cartão importado - revisar' : 'cartão',
+      source: 'cartão',
       date: dayInMonth(month, row.date),
     });
   });
@@ -116,7 +119,7 @@ export const buildForecast = ({
       outgoings.push({
         label: `${row.card_name || 'Cartão'} - ${row.description || row.category}${row.installment ? ` (${row.installment})` : ''}`,
         value: toMoney(row.value),
-        source: row.status === 'revisar' ? 'cartão importado - revisar' : 'cartão',
+        source: 'cartão',
         date: row.date,
       });
     });
@@ -158,15 +161,15 @@ export const buildForecast = ({
   incomes.sort(byDate);
   outgoings.sort(byDate);
 
-  const totalIn = incomes.reduce((sum, row) => sum + row.value, 0);
-  const totalOut = outgoings.reduce((sum, row) => sum + row.value, 0);
+  const totalIn = sumMoney(incomes.map((row) => row.value));
+  const totalOut = sumMoney(outgoings.map((row) => row.value));
 
   return {
     incomes,
     outgoings,
     totalIn,
     totalOut,
-    balance: totalIn - totalOut,
+    balance: subtractMoney(totalIn, totalOut),
   };
 };
 

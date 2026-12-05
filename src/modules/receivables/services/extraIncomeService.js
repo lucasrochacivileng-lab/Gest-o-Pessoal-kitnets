@@ -1,4 +1,6 @@
-const toMoney = (value) => Number(value || 0);
+import { fromCents, sumMoney, toCents } from '../../../services/money.js';
+
+const toMoney = (value) => fromCents(toCents(value));
 const monthOf = (date) => String(date || '').slice(0, 7);
 
 export const incomeDate = (row = {}) => (
@@ -52,9 +54,9 @@ export const buildExtraIncomeRows = ({ projects = [], expertReports = [], month 
 };
 
 export const buildExtraIncomeSummary = (rows = []) => ({
-  total: rows.reduce((sum, row) => sum + row.value, 0),
-  received: rows.filter((row) => row.status === 'recebido').reduce((sum, row) => sum + row.value, 0),
-  pending: rows.filter((row) => row.status !== 'recebido').reduce((sum, row) => sum + row.value, 0),
+  total: sumMoney(rows.map((row) => row.value)),
+  received: sumMoney(rows.filter((row) => row.status === 'recebido').map((row) => row.value)),
+  pending: sumMoney(rows.filter((row) => row.status !== 'recebido').map((row) => row.value)),
   count: rows.length,
 });
 

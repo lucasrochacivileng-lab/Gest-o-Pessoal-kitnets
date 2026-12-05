@@ -1,128 +1,176 @@
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { financialService } from '../../services/financialService';
+import { ChartCard, SegmentedToggle } from '../charts/ChartCard.jsx';
+import { HighchartBox } from '../charts/HighchartBox.jsx';
+import { CHART_PALETTE, escapeHtml, formatBRL, formatPercent } from '../charts/highchartsSetup.js';
+import { buildBaseChartOptions, useChartTheme } from '../charts/useChartTheme.js';
+import { buildCategoryChartRows } from '../../services/chartDataBuilders.js';
 
-// Era uma pizza com uma cor por categoria, tiradas de uma lista de 11 que se
-// repetia quando acabava. Três problemas somados: cor repetida = duas
-// categorias com a mesma tinta; sem legenda, a cor não dizia nada; e o valor
-// só existia no tooltip — no celular, onde não há mouse, o gráfico não
-// informava nada.
-//
-// Barra deitada resolve os três: o nome fica escrito ao lado, o valor também,
-// e comparar comprimento é mais preciso que comparar fatia. Categoria de gasto
-// não tem ordem natural, então é UMA cor só para todas — a cor não carrega
-// informação aqui, o comprimento carrega.
-const BAR_COLOR = '#3b82f6';
-const HIGHLIGHT_COLOR = '#1d4ed8';
-
-// Acima disso a lista vira uma parede de nomes. O resto soma em "Outros", que
-// continua clicável e leva à tela completa.
-const MAX_BARS = 6;
-
-const money = (value) => financialService.formatCurrency(value);
-
-export const buildChartRows = (data = []) => {
-  const sorted = [...data]
-    .filter((row) => Number(row.value) > 0)
-    .sort((a, b) => Number(b.value) - Number(a.value));
-
-  if (sorted.length <= MAX_BARS) return sorted;
-
-  const visible = sorted.slice(0, MAX_BARS - 1);
-  const rest = sorted.slice(MAX_BARS - 1);
-
-  return [
-    ...visible,
-    {
-      name: `Outros (${rest.length})`,
-      category: '',
-      value: rest.reduce((sum, row) => sum + Number(row.value || 0), 0),
-    },
-  ];
-};
-
-function CategoryTooltip({ active, payload }) {
-  if (!active || !payload?.length) return null;
-  const row = payload[0].payload;
-
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-md">
-      {/* Valor primeiro e em destaque: quem passa o dedo já sabe a categoria,
-          quer o número. */}
-      <p className="text-sm font-semibold text-slate-900">{money(row.value)}</p>
-      <p className="text-xs text-slate-500">{row.name}</p>
-      {row.category ? <p className="mt-1 text-xs text-blue-600">Toque para ver os lançamentos</p> : null}
-    </div>
-  );
-}
+export const buildChartRows = (data = []) => buildCategoryChartRows(data, 6);
 
 export function ExpenseChart({ data, month }) {
   const navigate = useNavigate();
-  const rows = buildChartRows(data);
+  const theme = useChartTheme();
+  const [viewMode, setViewMode] = useState('bar');
 
-  // O Recharts v3 chama onClick do <Bar> com (data, index, event), onde `data`
-  // é a barra desenhada e a linha original fica em `payload`. O fallback cobre
-  // as duas formas para o clique não depender desse detalhe interno.
-  const openCategory = (bar) => {
-    const row = bar?.payload || bar || {};
+  const rows = useMemo(() => buildChartRows(data), [data]);
+  const totalMonth = useMemo(() => rows.reduce((sum, r) => sum + Number(r.value || 0), 0), [rows]);
+
+  const openCategory = (row) => {
     const params = new URLSearchParams();
-    // "Outros" não tem categoria única: abre o mês inteiro, sem filtro de tag.
-    if (row.category) params.set('tag', row.category);
+    if (row?.category) params.set('tag', row.category);
     if (month) params.set('mes', month);
     navigate(`/despesas${params.toString() ? `?${params}` : ''}`);
   };
 
-  return (
-    <div className="rounded-[var(--radius-lg)] border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold text-slate-900">Despesas por categoria</h3>
-        <span className="text-xs text-slate-500">toque para abrir</span>
-      </div>
-      <p className="mb-4 text-xs text-slate-500">Do mês atual, da maior para a menor.</p>
+  const options = useMemo(() => {
+    const height = viewMode === 'treemap' ? 290 : Math.max(220, rows.length * 44 + 44);
+    const base = buildBaseChartOptions(theme, {
+      height,
+      exportFilename: `kitnets-despesas-categorias-${month || 'mes'}`,
+    });
 
-      {rows.length > 0 ? (
-        <ResponsiveContainer width="100%" height={Math.max(200, rows.length * 46 + 40)}>
-          <BarChart data={rows} layout="vertical" margin={{ left: 4, right: 76, top: 4, bottom: 4 }}>
-            <CartesianGrid horizontal={false} stroke="#e1e0d9" />
-            <XAxis type="number" hide />
-            <YAxis
-              type="category"
-              dataKey="name"
-              width={116}
-              tickLine={false}
-              axisLine={false}
-              tick={{ fontSize: 12, fill: '#52514e' }}
-            />
-            <Tooltip content={<CategoryTooltip />} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
-            <Bar
-              dataKey="value"
-              radius={[0, 4, 4, 0]}
-              barSize={18}
-              onClick={openCategory}
-              className="cursor-pointer"
-              isAnimationActive={false}
-            >
-              {rows.map((row, index) => (
-                <Cell key={row.name} fill={index === 0 ? HIGHLIGHT_COLOR : BAR_COLOR} />
-              ))}
-              {/* Valor escrito na ponta da barra: o número nunca depende de
-                  passar o mouse, que no celular nem existe. */}
-              <LabelList
-                dataKey="value"
-                position="right"
-                formatter={money}
-                className="fill-slate-600"
-                style={{ fontSize: 12 }}
-              />
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      ) : (
-        <div className="flex h-[200px] items-center justify-center text-sm text-slate-500">
-          Nenhuma despesa registrada neste mês
-        </div>
-      )}
-    </div>
+    if (viewMode === 'treemap') {
+      return {
+        ...base,
+        legend: { enabled: false },
+        tooltip: {
+          ...base.tooltip,
+          formatter() {
+            const row = this.point.custom;
+            if (!row) return '';
+            return `
+              <div>
+                <div style="font-weight:700;font-size:13px">${formatBRL(row.value)}</div>
+                <div style="color:${theme.textMuted};margin-top:2px">${escapeHtml(row.name)} · <strong>${formatPercent(row.share)}</strong></div>
+                <div style="font-size:11px;color:${theme.profit};margin-top:6px">Toque para ver os lançamentos</div>
+              </div>
+            `;
+          },
+        },
+        series: [
+          {
+            type: 'treemap',
+            layoutAlgorithm: 'squarified',
+            cursor: 'pointer',
+            borderWidth: 2,
+            borderColor: theme.isDark ? '#0f172a' : '#ffffff',
+            dataLabels: {
+              enabled: true,
+              style: { textOutline: 'none', color: '#ffffff', fontWeight: '600', fontSize: '12px' },
+              formatter() {
+                const row = this.point.custom;
+                if (!row) return this.point.name;
+                return `${escapeHtml(row.name)}<br/><span style="font-weight:500;opacity:0.9">${formatBRL(row.value)} (${formatPercent(row.share, 0)})</span>`;
+              },
+            },
+            point: {
+              events: {
+                click() {
+                  openCategory(this.custom);
+                },
+              },
+            },
+            data: rows.map((row, idx) => ({
+              name: row.name,
+              value: row.value,
+              color: CHART_PALETTE.treemapRamp[idx % CHART_PALETTE.treemapRamp.length],
+              custom: row,
+            })),
+          },
+        ],
+      };
+    }
+
+    return {
+      ...base,
+      legend: { enabled: false },
+      xAxis: {
+        categories: rows.map((row) => row.name),
+        lineWidth: 0,
+        tickLength: 0,
+        labels: { style: { color: theme.text, fontSize: '12px', fontWeight: '500' } },
+      },
+      yAxis: {
+        title: { text: null },
+        gridLineColor: theme.grid,
+        labels: { enabled: false },
+        maxPadding: 0.28,
+      },
+      tooltip: {
+        ...base.tooltip,
+        formatter() {
+          const row = this.point.custom;
+          if (!row) return '';
+          return `
+            <div>
+              <div style="font-weight:700;font-size:13px">${formatBRL(row.value)}</div>
+              <div style="color:${theme.textMuted};margin-top:2px">${escapeHtml(row.name)} · <strong>${formatPercent(row.share)}</strong> do total</div>
+              <div style="font-size:11px;color:${theme.profit};margin-top:6px">Toque para ver os lançamentos</div>
+            </div>
+          `;
+        },
+      },
+      plotOptions: {
+        bar: {
+          borderRadius: 5,
+          borderWidth: 0,
+          pointWidth: 20,
+          cursor: 'pointer',
+          animation: { duration: 400 },
+          dataLabels: {
+            enabled: true,
+            style: { color: theme.textMuted, fontSize: '11px', fontWeight: '600', textOutline: 'none' },
+            formatter() {
+              const row = this.point.custom;
+              return `${formatBRL(this.y)} (${formatPercent(row?.share, 0)})`;
+            },
+          },
+          point: {
+            events: {
+              click() {
+                openCategory(this.custom);
+              },
+            },
+          },
+        },
+      },
+      series: [
+        {
+          type: 'bar',
+          name: 'Despesas',
+          data: rows.map((row, idx) => ({
+            y: row.value,
+            color: idx === 0 ? '#1d4ed8' : (row.isOther ? '#64748b' : '#3b82f6'),
+            custom: row,
+          })),
+        },
+      ],
+    };
+  }, [rows, viewMode, theme, month]);
+
+  return (
+    <ChartCard
+      title="Despesas por categoria"
+      subtitle={`Mês atual · Total ${formatBRL(totalMonth)}`}
+      hint="Toque para abrir"
+      controls={rows.length > 0 ? (
+        <SegmentedToggle
+          ariaLabel="Modo de visualização de despesas"
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'bar', label: 'Barras' },
+            { value: 'treemap', label: 'Treemap' },
+          ]}
+        />
+      ) : null}
+      empty={!rows.length}
+      emptyMessage="Nenhuma despesa registrada neste mês."
+      className="lg:col-span-2"
+    >
+      <HighchartBox options={options} minHeight={220} />
+    </ChartCard>
   );
 }
 
