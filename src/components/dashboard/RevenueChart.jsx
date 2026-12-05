@@ -1,75 +1,166 @@
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { financialService } from '../../services/financialService';
-
-// Verde/vermelho passam nos testes de daltonismo sobre o branco (ΔE 9,6) e o
-// contraste mínimo — o verde anterior (#10b981) ficava em 2,54:1, abaixo do
-// piso de 3:1. Ainda assim a legenda é obrigatória: quem não distingue as duas
-// cores precisa de outro caminho para saber qual barra é qual.
-const RECEITAS = '#059669';
-const DESPESAS = '#ef4444';
-
-const money = (value) => financialService.formatCurrency(value);
-
-function MonthTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-md">
-      <p className="mb-1 text-xs font-medium text-slate-500">{label}</p>
-      {payload.map((entry) => (
-        <p key={entry.dataKey} className="flex items-center gap-2 text-sm">
-          <span className="inline-block h-0.5 w-3 rounded" style={{ backgroundColor: entry.color }} />
-          <span className="font-semibold text-slate-900">{money(entry.value)}</span>
-          <span className="text-xs text-slate-500">{entry.name}</span>
-        </p>
-      ))}
-      <p className="mt-1 text-xs text-blue-600">Toque para ver o extrato do mês</p>
-    </div>
-  );
-}
+import { ChartCard, SegmentedToggle } from '../charts/ChartCard.jsx';
+import { HighchartBox } from '../charts/HighchartBox.jsx';
+import { escapeHtml, formatBRL, formatCompactBRL, formatPercent } from '../charts/highchartsSetup.js';
+import { buildBaseChartOptions, useChartTheme } from '../charts/useChartTheme.js';
 
 export function RevenueChart({ data }) {
   const navigate = useNavigate();
+  const theme = useChartTheme();
+  const [showProfitLine, setShowProfitLine] = useState(true);
   const rows = data || [];
 
-  // O clique é no mês inteiro (qualquer uma das duas barras ou o espaço delas),
-  // não numa barra específica — alvo maior e o destino é o mesmo nos dois casos.
-  //
-  // No Recharts v3 o onClick do gráfico recebe só `activeIndex`/`activeLabel`:
-  // o `activePayload` das versões anteriores não existe mais. Por isso o índice
-  // é usado para buscar a linha na nossa própria lista.
-  const openMonth = (state) => {
-    const index = Number(state?.activeIndex);
-    const monthKey = Number.isInteger(index) ? rows[index]?.monthKey : '';
-    if (monthKey) navigate(`/extrato?mes=${monthKey}`);
-  };
+  const totals = useMemo(() => {
+    const income = rows.reduce((s, r) => s + Number(r.receitas || 0), 0);
+    const expense = rows.reduce((s, r) => s + Number(r.despesas || 0), 0);
+    const margin = income > 0 ? ((income - expense) / income) * 100 : null;
+    return { income, expense, margin };
+  }, [rows]);
+
+  const options = useMemo(() => {
+    const base = buildBaseChartOptions(theme, {
+      height: 310,
+      zoomType: 'x',
+      exportFilename: 'kitnets-receitas-x-despesas',
+    });
+
+    const openMonthByIndex = (index) => {
+      const monthKey = rows[index]?.monthKey;
+      if (monthKey) navigate(`/extrato?mes=${monthKey}`);
+    };
+
+    const series = [
+      {
+        type: 'column',
+        name: 'Receitas',
+        color: theme.income,
+        borderRadius: 5,
+        borderWidth: 0,
+        maxPointWidth: 34,
+        data: rows.map((row, idx) => ({ y: Number(row.receitas || 0), custom: { idx, row } })),
+      },
+      {
+        type: 'column',
+        name: 'Despesas',
+        color: theme.expense,
+        borderRadius: 5,
+        borderWidth: 0,
+        maxPointWidth: 34,
+        data: rows.map((row, idx) => ({ y: Number(row.despesas || 0), custom: { idx, row } })),
+      },
+    ];
+
+    if (showProfitLine) {
+      series.push({
+        type: 'spline',
+        name: 'Resultado líquido',
+        color: theme.profit,
+        lineWidth: 2.5,
+        marker: {
+          radius: 4,
+          lineWidth: 2,
+          lineColor: theme.isDark ? '#0f172a' : '#ffffff',
+          fillColor: theme.profit,
+        },
+        data: rows.map((row, idx) => ({ y: Number(row.lucro || 0), custom: { idx, row } })),
+      });
+    }
+
+    return {
+      ...base,
+      xAxis: {
+        categories: rows.map((row) => row.month),
+        crosshair: { color: theme.hoverFill },
+        lineColor: theme.axisLine,
+        tickLength: 0,
+        labels: { style: { color: theme.textMuted, fontSize: '12px' } },
+      },
+      yAxis: {
+        title: { text: null },
+        gridLineColor: theme.grid,
+        plotLines: [{ value: 0, color: theme.zeroLine, width: 1, zIndex: 2 }],
+        labels: {
+          style: { color: theme.textMuted, fontSize: '11px' },
+          formatter() {
+            return formatCompactBRL(this.value);
+          },
+        },
+      },
+      tooltip: {
+        ...base.tooltip,
+        shared: true,
+        formatter() {
+          const idx = this.points?.[0]?.point?.index ?? 0;
+          const row = rows[idx];
+          if (!row) return '';
+          const rec = Number(row.receitas || 0);
+          const desp = Number(row.despesas || 0);
+          const luc = Number(row.lucro ?? rec - desp);
+          const margin = rec > 0 ? ((luc / rec) * 100) : null;
+          return `
+            <div style="min-width:170px">
+              <div style="font-weight:600;margin-bottom:6px;color:${theme.textMuted}">${escapeHtml(row.month)}</div>
+              <div style="display:flex;justify-content:space-between;gap:14px;margin:2px 0">
+                <span><span style="color:${theme.income}">●</span> Receitas</span>
+                <strong>${formatBRL(rec)}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;gap:14px;margin:2px 0">
+                <span><span style="color:${theme.expense}">●</span> Despesas</span>
+                <strong>${formatBRL(desp)}</strong>
+              </div>
+              <div style="border-top:1px solid ${theme.grid};margin:6px 0 4px;padding-top:4px;display:flex;justify-content:space-between;gap:14px">
+                <span style="color:${theme.profit}">● Resultado</span>
+                <strong style="color:${luc < 0 ? theme.expense : theme.tooltipText}">${formatBRL(luc)}</strong>
+              </div>
+              ${margin != null ? `<div style="font-size:11px;color:${theme.textMuted}">Margem líquida: <strong>${formatPercent(margin)}</strong></div>` : ''}
+              <div style="font-size:11px;color:${theme.profit};margin-top:6px">Toque para abrir o extrato do mês</div>
+            </div>
+          `;
+        },
+      },
+      plotOptions: {
+        series: {
+          cursor: 'pointer',
+          animation: { duration: 420 },
+          point: {
+            events: {
+              click() {
+                openMonthByIndex(this.index);
+              },
+            },
+          },
+        },
+        column: {
+          groupPadding: 0.16,
+          pointPadding: 0.06,
+        },
+      },
+      series,
+    };
+  }, [rows, theme, showProfitLine, navigate]);
 
   return (
-    <div className="rounded-[var(--radius-lg)] border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold text-slate-900">Receitas x Despesas</h3>
-        <span className="text-xs text-slate-500">toque num mês</span>
-      </div>
-      <p className="mb-4 text-xs text-slate-500">Últimos 6 meses, somente o realizado.</p>
-
-      <ResponsiveContainer width="100%" height={300}>
-        <BarChart data={rows} onClick={openMonth} className="cursor-pointer" margin={{ top: 4, right: 8, bottom: 4, left: 0 }}>
-          <CartesianGrid strokeDasharray="0" vertical={false} stroke="#e1e0d9" />
-          <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#52514e' }} tickLine={false} axisLine={{ stroke: '#c3c2b7' }} />
-          <YAxis
-            tick={{ fontSize: 12, fill: '#898781' }}
-            tickLine={false}
-            axisLine={false}
-            tickFormatter={(value) => `R$${(value / 1000).toFixed(0)}k`}
-          />
-          <Tooltip content={<MonthTooltip />} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
-          <Legend iconType="rect" wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-          <Bar dataKey="receitas" fill={RECEITAS} radius={[4, 4, 0, 0]} name="Receitas" isAnimationActive={false} />
-          <Bar dataKey="despesas" fill={DESPESAS} radius={[4, 4, 0, 0]} name="Despesas" isAnimationActive={false} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <ChartCard
+      title="Receitas × Despesas"
+      subtitle={`Últimos 6 meses realizados${totals.margin != null ? ` · Margem média: ${formatPercent(totals.margin)}` : ''}`}
+      hint="Toque num mês"
+      controls={(
+        <SegmentedToggle
+          ariaLabel="Exibir linha de resultado"
+          value={showProfitLine ? 'combo' : 'bars'}
+          onChange={(v) => setShowProfitLine(v === 'combo')}
+          options={[
+            { value: 'combo', label: '+ Lucro' },
+            { value: 'bars', label: 'Só barras' },
+          ]}
+        />
+      )}
+      empty={!rows.length}
+      emptyMessage="Sem movimentações realizadas nos últimos 6 meses."
+    >
+      <HighchartBox options={options} minHeight={310} />
+    </ChartCard>
   );
 }
 

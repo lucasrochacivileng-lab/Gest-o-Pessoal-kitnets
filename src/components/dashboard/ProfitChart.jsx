@@ -1,76 +1,169 @@
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { financialService } from '../../services/financialService';
-
-const LUCRO = '#3b82f6';
-
-const money = (value) => financialService.formatCurrency(value);
-
-function ProfitTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-  const value = payload[0].value;
-
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-md">
-      <p className="mb-1 text-xs font-medium text-slate-500">{label}</p>
-      <p className={`text-sm font-semibold ${value >= 0 ? 'text-slate-900' : 'text-red-600'}`}>{money(value)}</p>
-      <p className="mt-1 text-xs text-blue-600">Toque para ver o extrato do mês</p>
-    </div>
-  );
-}
+import { ChartCard } from '../charts/ChartCard.jsx';
+import { HighchartBox } from '../charts/HighchartBox.jsx';
+import { escapeHtml, formatBRL, formatCompactBRL, formatPercent } from '../charts/highchartsSetup.js';
+import { buildBaseChartOptions, useChartTheme } from '../charts/useChartTheme.js';
+import { buildProfitSeriesStats } from '../../services/chartDataBuilders.js';
 
 export function ProfitChart({ data }) {
   const navigate = useNavigate();
+  const theme = useChartTheme();
   const rows = data || [];
-  const last = rows[rows.length - 1];
+  const stats = useMemo(() => buildProfitSeriesStats(rows, 'lucro'), [rows]);
 
-  // Recharts v3: o onClick do gráfico entrega `activeIndex`, não mais o
-  // `activePayload` — o índice busca a linha na nossa própria lista.
-  const openMonth = (state) => {
-    const index = Number(state?.activeIndex);
-    const monthKey = Number.isInteger(index) ? rows[index]?.monthKey : '';
-    if (monthKey) navigate(`/extrato?mes=${monthKey}`);
-  };
+  const options = useMemo(() => {
+    const base = buildBaseChartOptions(theme, {
+      height: 310,
+      zoomType: 'x',
+      exportFilename: 'kitnets-evolucao-lucro',
+    });
+
+    const openMonth = (index) => {
+      const monthKey = rows[index]?.monthKey;
+      if (monthKey) navigate(`/extrato?mes=${monthKey}`);
+    };
+
+    const plotLines = [
+      {
+        value: 0,
+        color: theme.zeroLine,
+        width: 1.5,
+        zIndex: 3,
+      },
+    ];
+
+    if (rows.length > 1) {
+      plotLines.push({
+        value: stats.average,
+        color: theme.warning,
+        width: 1.5,
+        dashStyle: 'ShortDash',
+        zIndex: 3,
+        label: {
+          text: `Média: ${formatCompactBRL(stats.average)}`,
+          align: 'right',
+          x: -4,
+          y: -5,
+          style: { color: theme.warning, fontSize: '11px', fontWeight: '600' },
+        },
+      });
+    }
+
+    return {
+      ...base,
+      legend: { enabled: false },
+      xAxis: {
+        categories: rows.map((row) => row.month),
+        crosshair: { color: theme.axisLine, dashStyle: 'Dash', width: 1 },
+        lineColor: theme.axisLine,
+        tickLength: 0,
+        labels: { style: { color: theme.textMuted, fontSize: '12px' } },
+      },
+      yAxis: {
+        title: { text: null },
+        gridLineColor: theme.grid,
+        plotLines,
+        labels: {
+          style: { color: theme.textMuted, fontSize: '11px' },
+          formatter() {
+            return formatCompactBRL(this.value);
+          },
+        },
+      },
+      tooltip: {
+        ...base.tooltip,
+        formatter() {
+          const row = rows[this.point.index];
+          if (!row) return '';
+          const val = Number(row.lucro || 0);
+          const diffAvg = val - stats.average;
+          return `
+            <div style="min-width:165px">
+              <div style="font-weight:600;margin-bottom:4px;color:${theme.textMuted}">${escapeHtml(row.month)}</div>
+              <div style="font-size:14px;font-weight:700;color:${val < 0 ? theme.expense : theme.income}">${formatBRL(val)}</div>
+              <div style="font-size:11px;color:${theme.textMuted};margin-top:4px">
+                vs. média: <strong style="color:${diffAvg >= 0 ? theme.income : theme.expense}">${diffAvg >= 0 ? '+' : ''}${formatBRL(diffAvg)}</strong>
+              </div>
+              <div style="font-size:11px;color:${theme.profit};margin-top:6px">Toque para abrir o extrato do mês</div>
+            </div>
+          `;
+        },
+      },
+      plotOptions: {
+        areaspline: {
+          cursor: 'pointer',
+          lineWidth: 2.8,
+          animation: { duration: 480 },
+          marker: {
+            enabled: true,
+            radius: 4.5,
+            lineWidth: 2,
+            lineColor: theme.isDark ? '#0f172a' : '#ffffff',
+          },
+          zones: [
+            {
+              value: 0,
+              color: theme.expense,
+              fillColor: {
+                linearGradient: { x1: 0, y1: 0, x2: 0, y2: 1 },
+                stops: [
+                  [0, 'rgba(220, 38, 38, 0.24)'],
+                  [1, 'rgba(220, 38, 38, 0.02)'],
+                ],
+              },
+            },
+            {
+              color: theme.profit,
+              fillColor: {
+                linearGradient: { x1: 0, y1: 0, x2: 0, y2: 1 },
+                stops: [
+                  [0, 'rgba(37, 99, 235, 0.22)'],
+                  [1, 'rgba(37, 99, 235, 0.01)'],
+                ],
+              },
+            },
+          ],
+          point: {
+            events: {
+              click() {
+                openMonth(this.index);
+              },
+            },
+          },
+        },
+      },
+      series: [
+        {
+          type: 'areaspline',
+          name: 'Lucro líquido',
+          data: rows.map((row) => Number(row.lucro || 0)),
+        },
+      ],
+    };
+  }, [rows, stats, theme, navigate]);
+
+  const latestLabel = stats.latest ? `${stats.latest.month}: ${formatBRL(stats.latest.lucro)}` : null;
+  const deltaBadge = stats.deltaPercent != null
+    ? `${stats.delta >= 0 ? '+' : ''}${formatPercent(stats.deltaPercent)} vs mês ant.`
+    : null;
 
   return (
-    <div className="rounded-[var(--radius-lg)] border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h3 className="font-semibold text-slate-900">Evolução do lucro</h3>
-        <span className="text-xs text-slate-500">toque num mês</span>
-      </div>
-      {/* Rótulo direto no mês mais recente: o número que mais importa não fica
-          escondido atrás do toque. */}
-      <p className="mb-4 text-xs text-slate-500">
-        Últimos 6 meses
-        {last ? <> · {last.month}: <strong className={last.lucro >= 0 ? 'text-slate-700' : 'text-red-600'}>{money(last.lucro)}</strong></> : null}
-      </p>
-
-      <ResponsiveContainer width="100%" height={300}>
-        <LineChart data={rows} onClick={openMonth} className="cursor-pointer" margin={{ top: 4, right: 12, bottom: 4, left: 0 }}>
-          <CartesianGrid strokeDasharray="0" vertical={false} stroke="#e1e0d9" />
-          <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#52514e' }} tickLine={false} axisLine={{ stroke: '#c3c2b7' }} />
-          <YAxis
-            tick={{ fontSize: 12, fill: '#898781' }}
-            tickLine={false}
-            axisLine={false}
-            tickFormatter={(value) => `R$${(value / 1000).toFixed(0)}k`}
-          />
-          {/* O zero é a linha que separa mês de lucro de mês de prejuízo. */}
-          <ReferenceLine y={0} stroke="#c3c2b7" />
-          <Tooltip content={<ProfitTooltip />} cursor={{ stroke: '#c3c2b7' }} />
-          <Line
-            type="monotone"
-            dataKey="lucro"
-            stroke={LUCRO}
-            strokeWidth={2}
-            dot={{ fill: LUCRO, r: 4, strokeWidth: 2, stroke: '#ffffff' }}
-            activeDot={{ r: 6 }}
-            name="Lucro"
-            isAnimationActive={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
+    <ChartCard
+      title="Evolução do lucro"
+      subtitle={latestLabel ? `Últimos 6 meses · ${latestLabel}` : 'Últimos 6 meses'}
+      badge={deltaBadge}
+      hint="Toque num mês"
+      empty={!rows.length}
+      footer={stats.best && stats.worst ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>Melhor mês: <strong className="text-emerald-700 dark:text-emerald-400">{stats.best.month} ({formatBRL(stats.best.lucro)})</strong></span>
+          <span>Média 6m: <strong className="text-slate-700 dark:text-slate-200">{formatBRL(stats.average)}</strong></span>
+        </div>
+      ) : null}
+    >
+      <HighchartBox options={options} minHeight={310} />
+    </ChartCard>
   );
 }
 
