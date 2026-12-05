@@ -12,6 +12,11 @@ import { normalizeCategory } from '../services/categoryReportService.js';
 import { SEGMENTS } from '../services/financialClassification.js';
 
 const money = financialService.formatCurrency;
+// A caixa do tooltip é opaca e, solta ao lado do cursor, tapava os meses
+// seguintes da série: passando o mouse em maio sumiam junho e julho, que
+// pareciam buraco no gráfico. Presa no topo da área de plotagem ela nunca
+// cobre a linha, e pointerEvents none evita que ela roube o hover.
+const tooltipProps = { position: { y: 0 }, offset: 16, wrapperStyle: { pointerEvents: 'none' } };
 const colors = ['#059669', '#2563eb', '#7c3aed', '#b45309', '#64748b'];
 function Chart({ title, children }) {
   return <section className="ds-card min-w-0"><h2 className="mb-4 font-semibold">{title}</h2><div className="h-72"><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div></section>;
@@ -53,9 +58,9 @@ export default function MonthlyAnalysis() {
         {result.segments.filter((r) => !filters.segment || r.key === filters.segment).map((row) => <tr key={row.key} className="border-t"><td className="p-2"><button className="text-blue-700 underline" onClick={() => { filters.setSegment(row.key); setCategory(''); }}>{row.label}</button></td><td className="p-2 text-right">{money(row.income)}</td><td className="p-2 text-right">{money(row.expense)}</td><td className={`p-2 text-right font-semibold ${row.result < 0 ? 'text-red-700' : ''}`}>{money(row.result)}</td></tr>)}
       </tbody></table></section>
       <div className="grid gap-6 xl:grid-cols-2">
-        <Chart title="Entradas e gastos · últimos 12 meses"><BarChart data={result.trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" fontSize={11} /><YAxis width={65} fontSize={11} /><Tooltip formatter={money} /><Legend /><Bar name="Entradas" dataKey="income" fill="#059669" /><Bar name="Gastos" dataKey="expense" fill="#dc2626" /></BarChart></Chart>
-        <Chart title="Resultado mensal"><LineChart data={result.trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" fontSize={11} /><YAxis width={65} fontSize={11} /><Tooltip formatter={money} /><Line name="Resultado" dataKey="result" stroke="#2563eb" strokeWidth={3} /></LineChart></Chart>
-        <Chart title="De onde vieram as entradas"><BarChart data={result.trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" fontSize={11} /><YAxis width={65} fontSize={11} /><Tooltip formatter={money} /><Legend />{SEGMENTS.map((s, i) => <Bar key={s.key} name={s.label} dataKey={s.key} stackId="income" fill={colors[i]} />)}</BarChart></Chart>
+        <Chart title="Entradas e gastos · últimos 12 meses"><BarChart data={result.trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" fontSize={11} /><YAxis width={65} fontSize={11} /><Tooltip formatter={money} {...tooltipProps} /><Legend /><Bar name="Entradas" dataKey="income" fill="#059669" /><Bar name="Gastos" dataKey="expense" fill="#dc2626" /></BarChart></Chart>
+        <Chart title="Resultado mensal"><LineChart data={result.trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" fontSize={11} /><YAxis width={65} fontSize={11} /><Tooltip formatter={money} {...tooltipProps} /><Line name="Resultado" dataKey="result" stroke="#2563eb" strokeWidth={3} dot={{ r: 3, fill: '#2563eb' }} activeDot={{ r: 6 }} /></LineChart></Chart>
+        <Chart title="De onde vieram as entradas"><BarChart data={result.trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="label" fontSize={11} /><YAxis width={65} fontSize={11} /><Tooltip formatter={money} {...tooltipProps} /><Legend />{SEGMENTS.map((s, i) => <Bar key={s.key} name={s.label} dataKey={s.key} stackId="income" fill={colors[i]} />)}</BarChart></Chart>
         <section className="ds-card">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div><h2 className="font-semibold">Onde gastei no mês</h2><p className="mt-1 text-sm text-slate-600">Total exibido: {money(spending.total)}</p></div>

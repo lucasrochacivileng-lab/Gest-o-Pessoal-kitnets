@@ -63,7 +63,7 @@ export function RevenueChart({ data }) {
             axisLine={false}
             tickFormatter={(value) => `R$${(value / 1000).toFixed(0)}k`}
           />
-          <Tooltip content={<MonthTooltip />} cursor={{ fill: 'rgba(59,130,246,0.06)' }} />
+          <Tooltip content={<MonthTooltip />} cursor={{ fill: 'rgba(59,130,246,0.06)' }} position={{ y: 0 }} offset={16} wrapperStyle={{ pointerEvents: 'none' }} />
           <Legend iconType="rect" wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
           <Bar dataKey="receitas" fill={RECEITAS} radius={[4, 4, 0, 0]} name="Receitas" isAnimationActive={false} />
           <Bar dataKey="despesas" fill={DESPESAS} radius={[4, 4, 0, 0]} name="Despesas" isAnimationActive={false} />

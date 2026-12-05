@@ -57,7 +57,7 @@ export function ProfitChart({ data }) {
           />
           {/* O zero é a linha que separa mês de lucro de mês de prejuízo. */}
           <ReferenceLine y={0} stroke="#c3c2b7" />
-          <Tooltip content={<ProfitTooltip />} cursor={{ stroke: '#c3c2b7' }} />
+          <Tooltip content={<ProfitTooltip />} cursor={{ stroke: '#c3c2b7' }} position={{ y: 0 }} offset={16} wrapperStyle={{ pointerEvents: 'none' }} />
           <Line
             type="monotone"
             dataKey="lucro"
