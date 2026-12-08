@@ -1,4 +1,4 @@
-import { financialService } from './financialService';
+import { financialService } from './financialService.ts';
 import { rentPaymentsOnly } from './paymentClassifier.js';
 import { isPersonalExpense } from './personalMovementClassifier.js';
 import { incomeDate } from '../modules/receivables/services/extraIncomeService.js';
