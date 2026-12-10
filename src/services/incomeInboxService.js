@@ -10,6 +10,20 @@ import { calculateOutstandingValue, getReceivableStatus } from '../modules/recei
 import { RECEIVABLE_STATUS } from '../modules/receivables/types/receivable.types.js';
 
 const toMoney = (value) => Number(value || 0);
+// Dentro do contexto 'trabalho' cabe mais de uma coisa: o salário do mês e
+// receitas avulsas de projeto/perícia recebidas por Pix. Só é salário quando a
+// categoria diz isso (ou quando o lançamento antigo veio sem categoria) — senão
+// um Pix de projeto aparecia como "Salário" do mês.
+const normalizeCategory = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .trim();
+const isSalary = (row) => {
+  if (row.context !== 'trabalho') return false;
+  const category = normalizeCategory(row.category);
+  return category === '' || category.startsWith('salario');
+};
 const inMonth = (date, month) => String(date || '').startsWith(month);
 const paymentValue = financialService.netPaymentValue;
 
@@ -103,15 +117,16 @@ export const buildIncomeInbox = ({
     });
   });
 
-  // Renda pessoal (salário = contexto 'trabalho'; demais = pessoal). Só type
+  // Renda pessoal (salário = contexto 'trabalho' com categoria de salário; as
+  // outras receitas de trabalho entram como projeto; o resto, pessoal). Só type
   // 'income'; ignora 'revisar'/'ignorar' (mesma exclusão do Extrato).
   personal
     .filter((row) => row.type === 'income' && !['ignorar', 'revisar'].includes(row.status) && inMonth(row.date, month))
     .forEach((row) => {
       rows.push({
         id: `personal-${row.id}`,
-        tipo: row.context === 'trabalho' ? 'salario' : 'pessoal',
-        label: row.description || row.category || (row.context === 'trabalho' ? 'Salário' : 'Receita pessoal'),
+        tipo: isSalary(row) ? 'salario' : (row.context === 'trabalho' ? 'projeto' : 'pessoal'),
+        label: row.description || row.category || (isSalary(row) ? 'Salário' : 'Receita pessoal'),
         detail: row.category || '',
         date: row.date,
         value: toMoney(row.value),
