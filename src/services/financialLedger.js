@@ -21,6 +21,16 @@ export function spendingMethod(row = {}) {
   return 'outros';
 }
 
+// Parcela de empréstimo: a parte que devolve o valor recebido (amortization_value)
+// não é custo, porque o dinheiro emprestado entrou como transferência e já foi
+// gasto (obra etc.). Só juros, correção e taxas pesam no resultado. O valor cheio
+// continua em `value` para o caixa e a previsão.
+export function expenseCost(row = {}) {
+  const amortization = Number(row.amortization_value);
+  if (!Number.isFinite(amortization) || amortization <= 0) return row.value;
+  return fromCents(Math.max(toCents(row.value) - toCents(amortization), 0));
+}
+
 // Fonte comum dos indicadores de resultado. Cartão confirmado é gasto;
 // quitação de fatura e transferências são movimentos de saldo, não novos gastos.
 export function buildFinancialLedger({ payments = [], expenses = [], personal = [], projects = [], expertReports = [] } = {}) {
@@ -42,7 +52,7 @@ export function buildFinancialLedger({ payments = [], expenses = [], personal = 
   rentPaymentsOnly(payments).filter((r) => r.active !== false && r.status !== 'estornado').forEach((r) =>
     add(r, 'Payment', 'entrada', 'kitnets', financialService.netPaymentValue(r), r.payment_date, 'Aluguel', 'aluguel', '/pagamentos'));
   expenses.filter((r) => r.status === 'pago').forEach((r) =>
-    add(r, 'Expense', 'saida', resolveExpenseSegment(r, 'kitnets'), r.value, movementDate(r), 'Despesa direta', '', '/despesas'));
+    add(r, 'Expense', 'saida', resolveExpenseSegment(r, 'kitnets'), expenseCost(r), movementDate(r), 'Despesa direta', '', '/despesas'));
   personal.filter(isConfirmed).forEach((r) => {
     if (r.type === 'income' || isPersonalExpense(r)) add(r, 'PersonalIncome', r.type === 'income' ? 'entrada' : 'saida',
       resolveExpenseSegment(r), r.value, movementDate(r), r.type === 'card_transaction' ? 'Cartão' : 'Lançamento pessoal',
