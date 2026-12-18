@@ -92,7 +92,12 @@ export default function Statement() {
   // `?mes=YYYY-MM` abre o extrato já no mês pedido — é assim que o clique numa
   // barra do dashboard cai no mês certo em vez de sempre no mês atual.
   const { month, setMonth } = useReportFilters();
-  const [filter, setFilter] = useState('todos');
+  // `?filtro=kitnets` (vindo dos gráficos da Operação das locações) abre o
+  // extrato já filtrado, para bater com o valor clicado.
+  const [filter, setFilter] = useState(() => {
+    const requested = searchParams.get('filtro');
+    return FILTERS.some((item) => item.key === requested) ? requested : 'todos';
+  });
   const [search, setSearch] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);

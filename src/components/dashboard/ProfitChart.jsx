@@ -21,7 +21,7 @@ export function ProfitChart({ data }) {
 
     const openMonth = (index) => {
       const monthKey = rows[index]?.monthKey;
-      if (monthKey) navigate(`/extrato?mes=${monthKey}`);
+      if (monthKey) navigate(`/extrato?mes=${monthKey}&filtro=kitnets`);
     };
 
     const plotLines = [

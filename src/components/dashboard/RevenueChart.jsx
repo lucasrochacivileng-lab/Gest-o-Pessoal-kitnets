@@ -27,7 +27,7 @@ export function RevenueChart({ data }) {
 
     const openMonthByIndex = (index) => {
       const monthKey = rows[index]?.monthKey;
-      if (monthKey) navigate(`/extrato?mes=${monthKey}`);
+      if (monthKey) navigate(`/extrato?mes=${monthKey}&filtro=kitnets`);
     };
 
     const series = [

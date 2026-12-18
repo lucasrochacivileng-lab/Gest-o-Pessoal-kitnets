@@ -154,4 +154,35 @@ describe('dashboardService', () => {
 
     expect(data.actionItems.some((item) => item.id === receivable.id)).toBe(false);
   });
+
+  // A tela é a "Operação das locações" (menu Imóveis): salário, perícias e
+  // gastos pessoais não podem entrar no saldo nem no gráfico de lucro.
+  it('cartões e gráficos usam só os lançamentos das kitnets', async () => {
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const before = await dashboardService.getDashboardData();
+
+    await repository.create('PersonalIncome', {
+      type: 'income', segment: 'trabalho', date: `${currentMonth}-05`, value: 9000, status: 'recebido', active: true,
+    });
+    await repository.create('PersonalIncome', {
+      type: 'expense', segment: 'pessoal', category: 'categoria-pessoal-teste', date: `${currentMonth}-06`, value: 4000, status: 'pago', active: true,
+    });
+    await repository.create('PersonalIncome', {
+      type: 'expense', segment: 'kitnets', category: 'manutencao', date: `${currentMonth}-07`, value: 300, status: 'pago', active: true,
+    });
+    await repository.create('ExpertReport', {
+      status: 'recebido', received_date: `${currentMonth}-08`, fee_value: 750, active: true,
+    });
+
+    const data = await dashboardService.getDashboardData();
+    const month = data.monthlyData[5];
+
+    expect(data.revenue).toBe(before.revenue);
+    expect(data.expenseTotal).toBeCloseTo(before.expenseTotal + 300, 2);
+    expect(month.receitas).toBe(before.monthlyData[5].receitas);
+    expect(month.despesas).toBeCloseTo(before.monthlyData[5].despesas + 300, 2);
+    expect(month.lucro).toBeCloseTo(before.monthlyData[5].lucro - 300, 2);
+    expect(data.categoryData.some((row) => row.category === 'categoria-pessoal-teste')).toBe(false);
+  });
 });

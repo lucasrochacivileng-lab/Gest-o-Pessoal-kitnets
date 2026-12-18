@@ -10,6 +10,7 @@ import { readContractAlertDays } from '../modules/notifications/services/notific
 const MONTH_NAMES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const outstandingValue = (receivable) => Math.max(subtractMoney(receivable.expected_value, receivable.paid_value), 0);
 const UPCOMING_ACTION_DAYS = 3;
+const KITNET_SEGMENT = 'kitnets';
 
 // "Precisa de você": recebíveis vencidos ou vencendo nos próximos dias,
 // enriquecidos com locatário/kitnet para permitir cobrar direto do dashboard.
@@ -66,7 +67,12 @@ export const dashboardService = {
     const today = todayLocalISO(now);
 
     const sources = { payments, expenses, personal, projects, expertReports };
-    const total = buildSegmentConsolidation({ ...sources, monthKey: currentMonth }).global;
+    // Esta tela é a "Operação das locações" (menu Imóveis): cartões e gráficos
+    // mostram só o segmento kitnets. O total de todas as frentes (salário,
+    // perícias, projetos, pessoal) fica em Relatórios > Meu mês / Consolidado.
+    const kitnetTotals = (monthKey) => buildSegmentConsolidation({ ...sources, monthKey }).segments
+      .find((segment) => segment.key === KITNET_SEGMENT) || { income: 0, expense: 0, result: 0 };
+    const total = kitnetTotals(currentMonth);
     const revenue = total.income;
     const expenseTotal = total.expense;
 
@@ -100,11 +106,11 @@ export const dashboardService = {
     for (let index = 5; index >= 0; index -= 1) {
       const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const totals = buildSegmentConsolidation({ ...sources, monthKey: key }).global;
+      const totals = kitnetTotals(key);
       monthlyData.push({ month: MONTH_NAMES[date.getMonth()], monthKey: key,
         receitas: totals.income, despesas: totals.expense, lucro: totals.result });
     }
-    const categoryData = buildCategoryReport({ expenses, personal, month: currentMonth }).rows
+    const categoryData = buildCategoryReport({ expenses, personal, month: currentMonth, segment: KITNET_SEGMENT }).rows
       .map(row=>({name:row.label,category:row.category,value:row.total}));
 
     return {

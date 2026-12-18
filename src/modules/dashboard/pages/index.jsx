@@ -55,7 +55,7 @@ export default function Dashboard() {
 			<ActionCenter items={data.actionItems} />
 
 			<div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-				<MetricCard size="primary" icon={DollarSign} label="Saldo do mês" value={financialService.formatCurrency(data.profit)} color="bg-blue-50 text-blue-600" sub="receitas menos despesas" href="/visao-geral" />
+				<MetricCard size="primary" icon={DollarSign} label="Saldo do mês" value={financialService.formatCurrency(data.profit)} color="bg-blue-50 text-blue-600" sub="kitnets: receitas menos despesas" href="/resultado-kitnets" />
 				<MetricCard size="primary" icon={TrendingUp} label="Receita recebida" value={financialService.formatCurrency(data.revenue)} color="bg-emerald-50 text-emerald-600" sub="realizado neste mês" href="/extrato" />
 				<MetricCard size="primary" icon={TrendingDown} label="Despesas pagas" value={financialService.formatCurrency(data.expenseTotal)} color="bg-red-50 text-red-600" sub="realizado neste mês" href="/despesas" />
 				<MetricCard size="primary" icon={AlertTriangle} label="Aluguéis vencidos" value={data.overdue} color="bg-amber-50 text-amber-600" sub={financialService.formatCurrency(data.overdueValue)} href="/recebimentos" />
