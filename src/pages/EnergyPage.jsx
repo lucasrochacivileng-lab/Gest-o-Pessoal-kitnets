@@ -12,6 +12,10 @@ import { buildMonthlyConsumption, buildRateio, parseValor, suggestBillFromExpens
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
 const MONTH_NAMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const AO_VIVO_MS = 30000; // a cada 30 s: 3 chamadas à Tuya por leitura
+const AO_VIVO_LIMITE_MS = 10 * 60000; // pausa depois de 10 min para poupar a cota da Tuya
+const num = (value, digits) => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: digits });
+const medida = (value, unit, digits = 0) => (value === undefined || value === null ? null : `${num(value, digits)} ${unit}`);
 const monthLabel = (key) => {
   const [y, m] = String(key).split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} de ${y}`;
@@ -28,7 +32,9 @@ export default function EnergyPage() {
   const [saving, setSaving] = useState(false);
   const [live, setLive] = useState(null);
   const [reading, setReading] = useState(false);
+  const [aoVivo, setAoVivo] = useState(true);
   const request = useRef(0);
+  const aoVivoDesde = useRef(Date.now());
 
   const load = useCallback(async () => {
     const version = ++request.current;
@@ -85,7 +91,7 @@ export default function EnergyPage() {
     }
   };
 
-  const readNow = async () => {
+  const readNow = useCallback(async () => {
     setReading(true);
     try {
       setLive(await energyRepository.readNow());
@@ -95,7 +101,24 @@ export default function EnergyPage() {
     } finally {
       setReading(false);
     }
+  }, []);
+
+  const ligarAoVivo = () => {
+    aoVivoDesde.current = Date.now();
+    setAoVivo(true);
+    readNow();
   };
+
+  // Atualiza o quadro "Agora" sozinho enquanto a tela está aberta e visível.
+  useEffect(() => {
+    if (!allowed || !aoVivo) return undefined;
+    if (!live) readNow();
+    const timer = setInterval(() => {
+      if (Date.now() - aoVivoDesde.current > AO_VIVO_LIMITE_MS) { setAoVivo(false); return; }
+      if (document.visibilityState === 'visible') readNow();
+    }, AO_VIVO_MS);
+    return () => clearInterval(timer);
+  }, [allowed, aoVivo, readNow]);
 
   if (allowed === null) return <StatePanel type="loading" title="Carregando energia..." />;
   if (!allowed) {
@@ -113,7 +136,7 @@ export default function EnergyPage() {
         title="Energia"
         description="Consumo de luz de cada kitnet medido pelos disjuntores, e o rateio da conta pelo consumo. Só você vê esta tela."
         actions={(
-          <button type="button" onClick={readNow} disabled={reading} className="ds-btn ds-btn-secondary inline-flex items-center gap-2">
+          <button type="button" onClick={ligarAoVivo} disabled={reading} className="ds-btn ds-btn-secondary inline-flex items-center gap-2">
             <RefreshCw className={`h-4 w-4 ${reading ? 'animate-spin' : ''}`} /> Ler agora
           </button>
         )}
@@ -220,14 +243,24 @@ export default function EnergyPage() {
 
       {live ? (
         <div className="ds-card space-y-2">
-          <h2 className="flex items-center gap-2 text-base font-semibold"><Zap className="h-4 w-4" /> Agora</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold"><Zap className="h-4 w-4" /> Agora</h2>
+            <p className="text-xs text-slate-500">
+              {aoVivo
+                ? `Atualiza sozinho a cada 30 segundos. Última leitura às ${new Date(live.lido_em).toLocaleTimeString('pt-BR')}.`
+                : 'Atualização automática pausada. Toque em Ler agora para retomar.'}
+            </p>
+          </div>
           <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
-            {live.dispositivos.map((d) => (
-              <li key={d.id} className="flex justify-between py-1.5">
-                <span>{d.nome}{d.online === false ? ' (offline)' : ''}</span>
-                <span className="tabular-nums text-slate-600">{d.potencia_w !== undefined ? `${d.potencia_w.toLocaleString('pt-BR')} W` : '—'}</span>
-              </li>
-            ))}
+            {live.dispositivos.map((d) => {
+              const partes = [medida(d.potencia_w, 'W'), medida(d.tensao_v, 'V', 1), medida(d.corrente_a, 'A', 2)].filter(Boolean);
+              return (
+                <li key={d.id} className="flex justify-between gap-3 py-1.5">
+                  <span>{d.nome}{d.online === false ? ' (offline)' : ''}</span>
+                  <span className="tabular-nums text-right text-slate-600">{partes.length ? partes.join(' · ') : '—'}</span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}
