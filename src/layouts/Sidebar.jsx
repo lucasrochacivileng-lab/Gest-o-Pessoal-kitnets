@@ -21,6 +21,7 @@ import {
   Wallet,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../app/providers/AuthProvider.jsx';
 
@@ -45,6 +46,7 @@ const menuSections = [
   { title: 'Imóveis', items: [
     { label: 'Operação das locações', icon: LayoutDashboard, path: '/operacao' },
     { label: 'Kitnets', icon: Building2, path: '/kitnets' },
+    { label: 'Energia', icon: Zap, path: '/energia' },
     {
       label: 'Locações',
       icon: Users,
@@ -147,7 +149,7 @@ export default function Sidebar() {
   const bottomNavItems = [
     { label: 'Início', icon: LayoutDashboard, path: '/' },
     { label: 'Financeiro', icon: Wallet, path: '/receitas', match: ['/receitas', '/caixa-entrada', '/recebimentos', '/despesas', '/pagamentos', '/extrato', '/caixa', '/financas-pessoais'] },
-    { label: 'Imóveis', icon: Building2, path: '/kitnets', match: ['/kitnets', '/locacoes', '/locatarios', '/contratos'] },
+    { label: 'Imóveis', icon: Building2, path: '/kitnets', match: ['/kitnets', '/energia', '/locacoes', '/locatarios', '/contratos'] },
   ];
 
   return <>
