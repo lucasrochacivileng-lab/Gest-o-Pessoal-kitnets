@@ -76,6 +76,13 @@ export default function EnergyPage() {
   );
   const suggestion = data ? suggestBillFromExpenses(data.expenses, month) : null;
   const valorPorKitnet = new Map((rateio?.kitnets || []).map((k) => [k.device_id, k]));
+  // A parte de cada kitnet só depende do consumo, então aparece mesmo sem a conta salva.
+  const kwhMedido = consumo ? consumo.totais.kitnets + consumo.totais.comum + (consumo.totais.outros || 0) : 0;
+  const parte = (row) => {
+    const share = valorPorKitnet.get(row.device_id);
+    if (share) return share.percentual;
+    return kwhMedido > 0 ? Math.round((row.kwh / kwhMedido) * 1000) / 10 : null;
+  };
 
   const saveBill = async () => {
     if (!Number.isFinite(valorNumber) || valorNumber <= 0) { setError('Informe o valor da conta de luz.'); return; }
@@ -212,7 +219,7 @@ export default function EnergyPage() {
                       <tr key={row.device_id} className="border-t border-slate-100 dark:border-slate-800">
                         <td className="px-4 py-3">{row.nome}{row.dias_com_leitura < row.dias_no_mes ? <span className="ml-2 text-xs text-slate-400">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}</td>
                         <td className="px-4 py-3 text-right tabular-nums">{kwh(row.kwh)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{share ? `${share.percentual.toLocaleString('pt-BR')}%` : '—'}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{parte(row) !== null ? `${parte(row).toLocaleString('pt-BR')}%` : '—'}</td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums">{share ? money(share.valor) : '—'}</td>
                       </tr>
                     );
