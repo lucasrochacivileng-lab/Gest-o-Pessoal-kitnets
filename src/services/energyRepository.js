@@ -33,6 +33,24 @@ export const energyRepository = {
     'Não consegui ler o histórico de consumo.');
   },
 
+  // Consumo por meia hora do mês (horário de Brasília), em páginas de 1000 linhas.
+  async halfhours(monthKey) {
+    const desde = `${monthKey}-01T00:00:00-03:00`;
+    const ate = `${nextMonth(monthKey)}T00:00:00-03:00`;
+    const linhas = [];
+    for (let de = 0; de < 50000; de += 1000) {
+      const pagina = check(await supabase.from('energy_halfhours')
+        .select('device_id, inicio, consumo_kwh')
+        .gte('inicio', desde).lt('inicio', ate)
+        .order('device_id').order('inicio')
+        .range(de, de + 999),
+      'Não consegui ler o consumo por horário.');
+      linhas.push(...pagina);
+      if (pagina.length < 1000) break;
+    }
+    return linhas;
+  },
+
   async bill(monthKey) {
     return check(await supabase.from('energy_bills').select('*').eq('competencia', monthKey).maybeSingle(),
       'Não consegui ler a conta de luz salva.');
