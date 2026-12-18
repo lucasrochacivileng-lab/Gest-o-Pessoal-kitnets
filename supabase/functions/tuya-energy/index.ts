@@ -102,10 +102,26 @@ const diaSP = (ms: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(ms));
 const inicioDiaSP = (dia: string) => Date.parse(`${dia}T00:00:00-03:00`);
 
-// Cada envio de add_ele traz o consumo dos 30 minutos anteriores a ele.
-// O envio das 10:30 (alguns segundos antes ou depois) vira a meia hora das 10:00.
+// Cada envio de add_ele traz o consumo desde o envio anterior do disjuntor.
+// O valor é dividido entre as meias horas que esse intervalo cruza, na
+// proporção do tempo. Sem envio anterior (ou com intervalo maior), vale 30 min.
 const MEIA_HORA = 30 * 60e3;
-const inicioMeiaHora = (eventTime: number) => Math.round(eventTime / MEIA_HORA) * MEIA_HORA - MEIA_HORA;
+function dividirPorMeiaHora(
+  acc: Map<number, { kwh: number; envios: number }>, de: number, ate: number, kwh: number,
+) {
+  if (ate <= de) {
+    const inicio = Math.floor((ate - 1) / MEIA_HORA) * MEIA_HORA;
+    const m = acc.get(inicio) ?? { kwh: 0, envios: 0 };
+    m.kwh += kwh; m.envios += 1; acc.set(inicio, m);
+    return;
+  }
+  for (let inicio = Math.floor(de / MEIA_HORA) * MEIA_HORA; inicio < ate; inicio += MEIA_HORA) {
+    const parte = (Math.min(ate, inicio + MEIA_HORA) - Math.max(de, inicio)) / (ate - de);
+    if (parte <= 0) continue;
+    const m = acc.get(inicio) ?? { kwh: 0, envios: 0 };
+    m.kwh += kwh * parte; m.envios += 1; acc.set(inicio, m);
+  }
+}
 
 // Todos os envios de add_ele de um disjuntor num intervalo, página por página.
 async function reportLogs(accessToken: string, deviceId: string, start: number, end: number) {
@@ -160,22 +176,23 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
     }
     const porDia = new Map<string, { kwh: number; envios: number }>();
     const porMeiaHora = new Map<number, { kwh: number; envios: number }>();
-    for (const l of logs) {
+    let anterior: number | null = null;
+    for (const l of [...logs].sort((a, b) => Number(a.event_time) - Number(b.event_time))) {
       const v = Number(l.value);
-      if (!Number.isFinite(v) || v < 0) continue;
-      const d = diaSP(Number(l.event_time));
+      const t = Number(l.event_time);
+      if (!Number.isFinite(v) || v < 0 || !Number.isFinite(t)) continue;
+      const d = diaSP(t);
       const acc = porDia.get(d) ?? { kwh: 0, envios: 0 };
       acc.kwh += v / 1000; // escala 3: o valor vem em milésimos de kWh
       acc.envios += 1;
       porDia.set(d, acc);
-      const inicio = inicioMeiaHora(Number(l.event_time));
-      const meia = porMeiaHora.get(inicio) ?? { kwh: 0, envios: 0 };
-      meia.kwh += v / 1000;
-      meia.envios += 1;
-      porMeiaHora.set(inicio, meia);
+      const de = anterior !== null && t - anterior <= MEIA_HORA ? anterior : t - MEIA_HORA;
+      dividirPorMeiaHora(porMeiaHora, de, t, v / 1000);
+      anterior = t;
     }
     // Meias horas, para os horários de pico. Falha aqui não impede o consumo do dia.
-    const meias = [...porMeiaHora.entries()].map(([inicio, acc]) => ({
+    // Meias horas de antes do início da busca ficariam incompletas: não regrava.
+    const meias = [...porMeiaHora.entries()].filter(([inicio]) => inicio >= start).map(([inicio, acc]) => ({
       device_id: r.id, inicio: new Date(inicio).toISOString(),
       consumo_kwh: Math.round(acc.kwh * 1000) / 1000, envios: acc.envios, lido_em: new Date().toISOString(),
     }));
