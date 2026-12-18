@@ -1,0 +1,62 @@
+// Acesso aos dados de energia no Supabase. As tabelas são só do administrador
+// (RLS); a leitura ao vivo passa pela função tuya-energy, que também confere o perfil.
+import { supabase, isSupabaseEnabled } from './supabaseClient.js';
+
+const nextMonth = (monthKey) => {
+  const [y, m] = monthKey.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+};
+
+function check({ data, error }, message) {
+  if (error) throw new Error(message);
+  return data;
+}
+
+export const energyRepository = {
+  enabled: isSupabaseEnabled,
+
+  async isAdmin() {
+    if (!isSupabaseEnabled) return false;
+    const { data, error } = await supabase.rpc('is_admin');
+    return !error && data === true;
+  },
+
+  async devices() {
+    return check(await supabase.from('energy_devices').select('*').order('nome'),
+      'Não consegui ler os disjuntores. Confira se a migração de energia foi aplicada.');
+  },
+
+  async readings(monthKey) {
+    return check(await supabase.from('energy_readings')
+      .select('device_id, dia, consumo_kwh, origem, potencia_w, online, lido_em')
+      .gte('dia', `${monthKey}-01`).lt('dia', nextMonth(monthKey)),
+    'Não consegui ler o histórico de consumo.');
+  },
+
+  async bill(monthKey) {
+    return check(await supabase.from('energy_bills').select('*').eq('competencia', monthKey).maybeSingle(),
+      'Não consegui ler a conta de luz salva.');
+  },
+
+  async saveBill({ competencia, valor_total, area_comum, observacao }) {
+    return check(await supabase.from('energy_bills')
+      .upsert({ competencia, valor_total, area_comum, observacao: observacao || null }, { onConflict: 'competencia' })
+      .select().single(),
+    'Não consegui salvar a conta de luz.');
+  },
+
+  async updateDevice(device_id, patch) {
+    return check(await supabase.from('energy_devices').update(patch).eq('device_id', device_id).select().single(),
+      'Não consegui salvar o disjuntor.');
+  },
+
+  // Leitura ao vivo dos disjuntores (só leitura, nada é enviado a eles).
+  async readNow() {
+    const { data, error } = await supabase.functions.invoke('tuya-energy', { method: 'GET' });
+    if (error) throw new Error('A Tuya não respondeu agora. Tente de novo em alguns minutos.');
+    if (data?.error) throw new Error(data.error);
+    return data;
+  },
+};
+
+export default energyRepository;

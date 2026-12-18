@@ -12,6 +12,7 @@ const Recebimentos = lazy(() => import('../../modules/receivables/pages/Receivab
 const Kitnets = lazy(() => import('../../modules/kitnets/pages/index.jsx'));
 const Contratos = lazy(() => import('../../modules/contracts/pages/index.jsx'));
 const Wealth = lazy(() => import('../../pages/Wealth.jsx'));
+const EnergyPage = lazy(() => import('../../pages/EnergyPage.jsx'));
 const FinancialOverview = lazy(() => import('../../pages/FinancialOverview.jsx'));
 const Consolidated = lazy(() => import('../../pages/Consolidated.jsx'));
 const KitnetResult = lazy(() => import('../../pages/KitnetResult.jsx'));
@@ -95,6 +96,7 @@ export default function AppRoutes() {
         </Route>
 
         <Route path="/kitnets" element={<Kitnets />} />
+        <Route path="/energia" element={<EnergyPage />} />
         <Route path="/locacoes" element={<Contratos />} />
         <Route path="/locatarios" element={<Navigate to="/locacoes" replace />} />
         <Route path="/contratos" element={<Navigate to="/locacoes" replace />} />
