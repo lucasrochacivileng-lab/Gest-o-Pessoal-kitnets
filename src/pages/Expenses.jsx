@@ -437,7 +437,9 @@ export default function Expenses() {
   const [selectedInvoiceView, setSelectedInvoiceView] = useState('');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(() => searchParams.get('tag') || '');
-  const [selectedSegment, setSelectedSegment] = useState('');
+  // `?segmento=kitnets` (vindo do gráfico de categorias da Operação das
+  // locações) abre a lista já filtrada pelo segmento clicado.
+  const [selectedSegment, setSelectedSegment] = useState(() => searchParams.get('segmento') || '');
 
   useEffect(() => {
     if (searchParams.get('novo') !== '1') return;

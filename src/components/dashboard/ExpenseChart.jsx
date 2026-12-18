@@ -20,6 +20,7 @@ export function ExpenseChart({ data, month }) {
     const params = new URLSearchParams();
     if (row?.category) params.set('tag', row.category);
     if (month) params.set('mes', month);
+    params.set('segmento', 'kitnets');
     navigate(`/despesas${params.toString() ? `?${params}` : ''}`);
   };
 
