@@ -7,7 +7,7 @@ import { useReportFilters } from '../hooks/useReportFilters.js';
 import { repository } from '../repository/index.js';
 import { financialService } from '../services/financialService';
 import { energyRepository } from '../services/energyRepository.js';
-import { buildMonthlyConsumption, buildRateio, parseValor, suggestBillFromExpenses } from '../services/energyService.js';
+import { buildMonthlyConsumption, buildPeakHours, buildRateio, parseValor, suggestBillFromExpenses } from '../services/energyService.js';
 
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
@@ -16,6 +16,32 @@ const AO_VIVO_MS = 30000; // a cada 30 s: 3 chamadas à Tuya por leitura
 const AO_VIVO_LIMITE_MS = 10 * 60000; // pausa depois de 10 min para poupar a cota da Tuya
 const num = (value, digits) => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: digits });
 const medida = (value, unit, digits = 0) => (value === undefined || value === null ? null : `${num(value, digits)} ${unit}`);
+const faixa = (hora) => `${hora}h às ${(hora + 1) % 24}h`;
+
+// Barras das 24 horas do dia; a hora de pico fica destacada.
+function PeakBars({ horas, pico, alto = 'h-16', legenda = false }) {
+  const max = Math.max(...horas, 0);
+  return (
+    <div>
+      <div className={`flex items-end gap-px ${alto}`} aria-hidden="true">
+        {horas.map((v, h) => (
+          <div
+            key={h}
+            title={`${faixa(h)}: ${kwh(v)}`}
+            className={`flex-1 rounded-t-sm ${pico && h === pico.hora ? 'bg-amber-500' : 'bg-slate-300'}`}
+            style={{ height: `${max > 0 ? Math.max((v / max) * 100, v > 0 ? 4 : 0) : 0}%` }}
+          />
+        ))}
+      </div>
+      {legenda ? (
+        <div className="mt-1 flex justify-between text-[10px] text-slate-400">
+          <span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>23h</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const monthLabel = (key) => {
   const [y, m] = String(key).split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} de ${y}`;
@@ -44,15 +70,17 @@ export default function EnergyPage() {
       if (version !== request.current) return;
       setAllowed(admin);
       if (!admin) return;
-      const [devices, readings, bill, kitnets, expenses] = await Promise.all([
+      const [devices, readings, halfhours, bill, kitnets, expenses] = await Promise.all([
         energyRepository.devices(),
         energyRepository.readings(month),
+        // Sem a tabela de meias horas, o resto da tela continua funcionando.
+        energyRepository.halfhours(month).catch(() => null),
         energyRepository.bill(month),
         repository.list('Kitnet'),
         repository.list('Expense'),
       ]);
       if (version !== request.current) return;
-      setData({ devices, readings, bill, kitnets, expenses });
+      setData({ devices, readings, halfhours, bill, kitnets, expenses });
       const suggestion = suggestBillFromExpenses(expenses, month);
       const inicial = bill ? Number(bill.valor_total) : suggestion ? suggestion.valor : null;
       setValor(inicial === null ? '' : inicial.toFixed(2).replace('.', ','));
@@ -68,6 +96,10 @@ export default function EnergyPage() {
   const consumo = useMemo(
     () => (data ? buildMonthlyConsumption({ ...data, monthKey: month }) : null),
     [data, month],
+  );
+  const picos = useMemo(
+    () => (data?.halfhours ? buildPeakHours({ devices: data.devices, halfhours: data.halfhours, kitnets: data.kitnets }) : null),
+    [data],
   );
   const valorNumber = parseValor(valor);
   const rateio = useMemo(
@@ -245,6 +277,34 @@ export default function EnergyPage() {
           <p className="text-xs text-slate-500">
             A conta é dividida na proporção do consumo medido de cada disjuntor. As arandelas não medem consumo, então entram na diferença da conta.
           </p>
+
+          <div className="ds-card space-y-4">
+            <h2 className="text-base font-semibold">Horários de pico</h2>
+            {!picos?.todas.pico ? (
+              <p className="text-sm text-slate-500">
+                Os horários de pico aparecem depois que a gravação das 23:50 guardar o consumo de cada meia hora.
+              </p>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <p className="text-sm">
+                    Todas as kitnets juntas gastam mais <strong>das {faixa(picos.todas.pico.hora)}</strong>, em média {kwh(picos.todas.pico.kwh)} nessa hora.
+                  </p>
+                  <PeakBars horas={picos.todas.horas} pico={picos.todas.pico} alto="h-24" legenda />
+                  <p className="text-xs text-slate-500">Média por hora nos {picos.todas.dias} dias com medição de {monthLabel(month)}.</p>
+                </div>
+                <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+                  {picos.kitnets.map((k) => (
+                    <li key={k.device_id} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_8rem]">
+                      <span>{k.nome}</span>
+                      <div className="order-last col-span-2 sm:order-none sm:col-span-1"><PeakBars horas={k.horas} pico={k.pico} alto="h-8" /></div>
+                      <span className="text-right tabular-nums text-slate-600">{k.pico ? `das ${faixa(k.pico.hora)}` : 'sem consumo'}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
         </>
       )}
 

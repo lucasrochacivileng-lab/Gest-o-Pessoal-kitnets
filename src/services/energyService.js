@@ -123,3 +123,42 @@ export function parseValor(text) {
   if (!t) return NaN;
   return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
 }
+
+// Hora do dia em Brasília (UTC-3, sem horário de verão) e o dia, a partir de um instante.
+const SP_OFFSET_MS = 3 * 3600e3;
+const horaSP = (iso) => new Date(Date.parse(iso) - SP_OFFSET_MS).getUTCHours();
+const diaSP = (iso) => new Date(Date.parse(iso) - SP_OFFSET_MS).toISOString().slice(0, 10);
+
+// Horários de pico de cada kitnet: consumo médio em cada hora do dia, a partir
+// das meias horas gravadas (energy_halfhours). A média é por dia com medição.
+export function buildPeakHours({ devices = [], halfhours = [], kitnets = [] }) {
+  const kitnetName = new Map(kitnets.map((k) => [k.id, String(k.name || '').trim()]));
+  const perfil = (rows) => {
+    const somas = Array(24).fill(0);
+    const dias = new Set();
+    for (const r of rows) {
+      const v = Number(r.consumo_kwh);
+      if (!Number.isFinite(v)) continue;
+      somas[horaSP(r.inicio)] += v;
+      dias.add(diaSP(r.inicio));
+    }
+    const n = dias.size;
+    const horas = somas.map((s) => (n ? round(s / n, 3) : 0));
+    let pico = null;
+    horas.forEach((kwh, hora) => { if (kwh > 0 && (!pico || kwh > pico.kwh)) pico = { hora, kwh }; });
+    return { horas, pico, dias: n };
+  };
+
+  const linhas = devices
+    .filter((d) => d.tipo === 'kitnet' && d.ativo !== false && d.mede_consumo !== false)
+    .map((d) => ({
+      device_id: d.device_id,
+      nome: (d.kitnet_id && kitnetName.get(d.kitnet_id)) || d.nome,
+      ...perfil(halfhours.filter((h) => h.device_id === d.device_id)),
+    }))
+    .sort(byName);
+  const ids = new Set(linhas.map((l) => l.device_id));
+  // Todas as kitnets juntas: soma das kitnets em cada hora, média pelos dias medidos.
+  const todas = perfil(halfhours.filter((h) => ids.has(h.device_id)));
+  return { kitnets: linhas, todas };
+}

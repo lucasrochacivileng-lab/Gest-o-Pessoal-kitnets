@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMonthlyConsumption, buildRateio, daysInMonth, parseValor, suggestBillFromExpenses } from './energyService.js';
+import { buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, parseValor, suggestBillFromExpenses } from './energyService.js';
 
 const devices = [
   { device_id: 'k1', nome: 'kitnet 01', tipo: 'kitnet', kitnet_id: 'kit-1', mede_consumo: true },
@@ -85,5 +85,36 @@ describe('energyService', () => {
     expect(parseValor('1.234,56')).toBe(1234.56);
     expect(parseValor('175.04')).toBe(175.04);
     expect(Number.isNaN(parseValor(''))).toBe(true);
+  });
+});
+
+describe('horários de pico', () => {
+  const halfhours = [
+    // 19:00 e 19:30 de Brasília são 22:00 e 22:30 em UTC
+    { device_id: 'k1', inicio: '2026-12-15T22:00:00Z', consumo_kwh: 0.4 },
+    { device_id: 'k1', inicio: '2026-12-15T22:30:00Z', consumo_kwh: 0.2 },
+    { device_id: 'k1', inicio: '2026-12-16T22:00:00Z', consumo_kwh: 0.2 },
+    { device_id: 'k1', inicio: '2026-12-16T12:00:00Z', consumo_kwh: 0.1 },
+    // 23:30 de Brasília do dia 15 é 02:30 UTC do dia 16
+    { device_id: 'k2', inicio: '2026-12-16T02:30:00Z', consumo_kwh: 0.5 },
+    { device_id: 'cg', inicio: '2026-12-16T02:30:00Z', consumo_kwh: 9 },
+  ];
+
+  it('acha a hora de maior consumo médio de cada kitnet, no horário de Brasília', () => {
+    const p = buildPeakHours({ devices, halfhours, kitnets });
+    const [k1, k2] = p.kitnets;
+    expect(k1.nome).toBe('Kitnet 01');
+    expect(k1.dias).toBe(2);
+    expect(k1.horas[19]).toBe(0.4);
+    expect(k1.horas[9]).toBe(0.05);
+    expect(k1.pico).toEqual({ hora: 19, kwh: 0.4 });
+    expect(k2.pico.hora).toBe(23);
+    expect(k2.dias).toBe(1);
+  });
+
+  it('soma só as kitnets no perfil geral', () => {
+    const p = buildPeakHours({ devices, halfhours, kitnets });
+    expect(p.todas.horas[23]).toBe(0.25);
+    expect(p.todas.pico.hora).toBe(19);
   });
 });

@@ -102,6 +102,11 @@ const diaSP = (ms: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(ms));
 const inicioDiaSP = (dia: string) => Date.parse(`${dia}T00:00:00-03:00`);
 
+// Cada envio de add_ele traz o consumo dos 30 minutos anteriores a ele.
+// O envio das 10:30 (alguns segundos antes ou depois) vira a meia hora das 10:00.
+const MEIA_HORA = 30 * 60e3;
+const inicioMeiaHora = (eventTime: number) => Math.round(eventTime / MEIA_HORA) * MEIA_HORA - MEIA_HORA;
+
 // Todos os envios de add_ele de um disjuntor num intervalo, página por página.
 async function reportLogs(accessToken: string, deviceId: string, start: number, end: number) {
   const logs: { event_time: number; value: string }[] = [];
@@ -141,6 +146,7 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
     [d.device_id, d.mede_consumo && d.ativo]));
 
   let gravados = 0;
+  let meiasHoras = 0;
   let diaMaisAntigo: string | null = null;
   const erros: string[] = [];
   for (const r of readings) {
@@ -153,6 +159,7 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
       continue;
     }
     const porDia = new Map<string, { kwh: number; envios: number }>();
+    const porMeiaHora = new Map<number, { kwh: number; envios: number }>();
     for (const l of logs) {
       const v = Number(l.value);
       if (!Number.isFinite(v) || v < 0) continue;
@@ -161,6 +168,21 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
       acc.kwh += v / 1000; // escala 3: o valor vem em milésimos de kWh
       acc.envios += 1;
       porDia.set(d, acc);
+      const inicio = inicioMeiaHora(Number(l.event_time));
+      const meia = porMeiaHora.get(inicio) ?? { kwh: 0, envios: 0 };
+      meia.kwh += v / 1000;
+      meia.envios += 1;
+      porMeiaHora.set(inicio, meia);
+    }
+    // Meias horas, para os horários de pico. Falha aqui não impede o consumo do dia.
+    const meias = [...porMeiaHora.entries()].map(([inicio, acc]) => ({
+      device_id: r.id, inicio: new Date(inicio).toISOString(),
+      consumo_kwh: Math.round(acc.kwh * 1000) / 1000, envios: acc.envios, lido_em: new Date().toISOString(),
+    }));
+    if (meias.length) {
+      const { error: erroMeias } = await admin.from("energy_halfhours").upsert(meias, { onConflict: "device_id,inicio" });
+      if (erroMeias) erros.push(`${r.nome} (meias horas): ${erroMeias.message}`);
+      else meiasHoras += meias.length;
     }
     const linhas = [...porDia.entries()].map(([dia, acc]) => {
       if (!diaMaisAntigo || dia < diaMaisAntigo) diaMaisAntigo = dia;
@@ -181,7 +203,7 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
     if (error) erros.push(`${r.nome}: ${error.message}`);
     else gravados += linhas.length;
   }
-  return { gravados, desde: diaMaisAntigo, erros };
+  return { gravados, meias_horas: meiasHoras, desde: diaMaisAntigo, erros };
 }
 
 Deno.serve(async (req) => {
