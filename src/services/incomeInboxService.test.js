@@ -79,4 +79,27 @@ describe('buildIncomeInbox', () => {
     const { rows } = buildIncomeInbox({ ...baseData, month: '2026-08' });
     expect(rows).toHaveLength(0);
   });
+
+  it('separa salário de outras receitas com contexto trabalho', () => {
+    const { rows } = buildIncomeInbox({
+      ...baseData,
+      month: '2026-10',
+      payments: [],
+      receivables: [],
+      projects: [],
+      expertReports: [],
+      personal: [
+        { id: 'sal-out', type: 'income', context: 'trabalho', category: 'salário', description: 'Salário', value: 9000, date: '2026-10-31', status: 'recebido' },
+        { id: 'pix-proj', type: 'income', context: 'trabalho', category: 'projetos', description: 'Pix recebido - Carvalho Ribeiro Engenharia Ltda', value: 1200, date: '2026-10-13', status: 'recebido' },
+        { id: 'sem-cat', type: 'income', context: 'trabalho', description: 'Salário', value: 100, date: '2026-10-31', status: 'recebido' },
+      ],
+    });
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+
+    expect(byId['personal-sal-out'].tipo).toBe('salario');
+    // Pix de projeto não pode virar o salário do mês.
+    expect(byId['personal-pix-proj'].tipo).toBe('projeto');
+    // Lançamento antigo sem categoria continua como salário.
+    expect(byId['personal-sem-cat'].tipo).toBe('salario');
+  });
 });
