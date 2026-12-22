@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
+import { buildDailySeries, buildSituacao, buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
 
 const devices = [
   { device_id: 'k1', nome: 'kitnet 01', tipo: 'kitnet', kitnet_id: 'kit-1', mede_consumo: true },
@@ -164,5 +164,41 @@ describe('horários de pico', () => {
     const p = buildPeakHours({ devices, halfhours, kitnets });
     expect(p.todas.horas[23]).toBe(0.25);
     expect(p.todas.pico.hora).toBe(19);
+  });
+});
+
+describe('visualização', () => {
+  it('monta o consumo de cada dia e separa dia sem leitura de dia parcial', () => {
+    const r = [
+      { device_id: 'k1', dia: '2026-12-01', consumo_kwh: 2, bruto: { envios: 48 } },
+      { device_id: 'k2', dia: '2026-12-01', consumo_kwh: 3, bruto: { envios: 48 } },
+      { device_id: 'k3', dia: '2026-12-01', consumo_kwh: 0, bruto: { envios: 48 } },
+      { device_id: 'cg', dia: '2026-12-01', consumo_kwh: 9, bruto: { envios: 48 } },
+      { device_id: 'k1', dia: '2026-12-02', consumo_kwh: 1, bruto: { envios: 9 } },
+    ];
+    const todas = buildDailySeries({ devices, readings: r, monthKey: '2026-12' });
+    expect(todas).toHaveLength(31);
+    expect(todas[0]).toEqual({ dia: '2026-12-01', kwh: 5, parcial: false });
+    expect(todas[1]).toEqual({ dia: '2026-12-02', kwh: 1, parcial: true });
+    expect(todas[2]).toEqual({ dia: '2026-12-03', kwh: null, parcial: false });
+    expect(buildDailySeries({ devices, readings: r, monthKey: '2026-12', deviceId: 'cg' })[0].kwh).toBe(9);
+  });
+
+  it('estima a situação pelos últimos 3 dias completos', () => {
+    const now = Date.parse('2026-12-22T14:00:00Z');
+    const dia = (device_id, d, consumo_kwh, envios = 48) => ({ device_id, dia: `2026-12-${d}`, consumo_kwh, bruto: { envios } });
+    const k4 = { device_id: 'k4', nome: 'kitnet 04', tipo: 'kitnet' };
+    const s = buildSituacao({
+      devices: [...devices, k4],
+      recent: [dia('k1', 21, 1.8), dia('k2', 21, 1.8), dia('k3', 21, 0.08), dia('k4', 22, 5, 22), dia('k4', 18, 5)],
+      fortes: [
+        { device_id: 'k1', inicio: '2026-12-20T22:30:00Z', consumo_kwh: 0.5 },
+        { device_id: 'k2', inicio: '2026-12-15T22:30:00Z', consumo_kwh: 0.9 },
+      ],
+      now,
+    });
+    expect([...s].map(([id, v]) => [id, v.status])).toEqual([
+      ['k1', 'em_uso'], ['k2', 'pouco_uso'], ['k3', 'desligada'], ['k4', 'sem_leitura'],
+    ]);
   });
 });

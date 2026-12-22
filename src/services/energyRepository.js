@@ -33,11 +33,19 @@ export const energyRepository = {
     'Não consegui ler o histórico de consumo.');
   },
 
-  // Leituras dos últimos dias, para avisar quando a gravação diária falhar.
+  // Leituras dos últimos dias: aviso de falha na gravação e situação de cada kitnet.
   async recentReadings() {
-    const desde = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10);
-    return check(await supabase.from('energy_readings').select('device_id, dia, bruto').gte('dia', desde),
+    const desde = new Date(Date.now() - 4 * 86400e3).toISOString().slice(0, 10);
+    return check(await supabase.from('energy_readings').select('device_id, dia, consumo_kwh, bruto').gte('dia', desde),
       'Não consegui conferir a gravação diária.');
+  },
+
+  // Só as meias horas de consumo forte dos últimos dias (poucas linhas).
+  async recentPeaks(minKwh) {
+    const desde = new Date(Date.now() - 4 * 86400e3).toISOString();
+    return check(await supabase.from('energy_halfhours').select('device_id, inicio, consumo_kwh')
+      .gte('inicio', desde).gte('consumo_kwh', minKwh),
+    'Não consegui ler os picos recentes.');
   },
 
   // Consumo por meia hora do mês (horário de Brasília), em páginas de 1000 linhas.
