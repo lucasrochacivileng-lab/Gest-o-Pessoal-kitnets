@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import StatePanel from '../components/ui/StatePanel.jsx';
 import { DailyChart } from '../components/energy/DailyChart.jsx';
+import { MonthlyChart } from '../components/energy/MonthlyChart.jsx';
 import { PumpCard } from '../components/energy/PumpCard.jsx';
 import { LiveNow } from '../components/energy/LiveNow.jsx';
 import { MonthChips } from '../components/ui/MonthChips.jsx';
@@ -65,6 +66,7 @@ export default function EnergyPage() {
   const [aoVivo, setAoVivo] = useState(true);
   const [agora, setAgora] = useState(null);
   const [unidade, setUnidade] = useState('');
+  const [unidadeMes, setUnidadeMes] = useState('');
   const request = useRef(0);
   const aoVivoDesde = useRef(Date.now());
 
@@ -345,6 +347,10 @@ export default function EnergyPage() {
           <p className="text-xs text-slate-500">
             A conta é dividida na proporção do consumo medido de cada disjuntor. A área comum é o circuito do condomínio: bomba do poço e boia, câmeras e arandelas. O que não passa pelos disjuntores está dentro da conta e acaba repartido entre todos na mesma proporção.
           </p>
+
+          {historico?.meses.length ? (
+            <MonthlyChart historico={historico} selecionada={unidadeMes} onSelect={setUnidadeMes} onMes={setMonth} />
+          ) : null}
 
           {historico?.meses.length ? (
             <div className="ds-card space-y-3">
