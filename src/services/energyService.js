@@ -33,20 +33,24 @@ export function buildMonthlyConsumption({ devices = [], readings = [], kitnets =
     .map((device) => {
       const own = readings.filter((r) => r.device_id === device.device_id && String(r.dia).startsWith(monthKey));
       const withValue = own.filter((r) => r.consumo_kwh !== null && r.consumo_kwh !== undefined);
-      const doMes = !withValue.length
-        ? monthly.find((m) => m.device_id === device.device_id && m.competencia === monthKey)
-        : null;
-      const kwh = doMes ? Number(doMes.consumo_kwh) : withValue.reduce((sum, r) => sum + Number(r.consumo_kwh), 0);
+      const doDisjuntor = monthly.filter((m) => m.device_id === device.device_id && m.competencia === monthKey);
+      // Começo do mês (dias 1 a N) de outra fonte, somado às leituras diárias.
+      const inicio = doDisjuntor.find((m) => m.dias_cobertos);
+      const doMes = !withValue.length ? doDisjuntor.find((m) => !m.dias_cobertos) : null;
+      const diario = withValue.reduce((sum, r) => sum + Number(r.consumo_kwh), 0);
+      const completos = withValue.filter((r) => diaCompleto(r) && Number(String(r.dia).slice(8)) > (inicio?.dias_cobertos || 0)).length;
+      const kwh = doMes ? Number(doMes.consumo_kwh) : diario + (inicio ? Number(inicio.consumo_kwh) : 0);
       return {
         device_id: device.device_id,
         nome: (device.kitnet_id && kitnetName.get(device.kitnet_id)) || device.nome,
         tipo: device.tipo,
         kitnet_id: device.kitnet_id || null,
         kwh: round(kwh, 3),
-        dias_com_leitura: doMes ? totalDays : withValue.filter(diaCompleto).length,
+        dias_com_leitura: doMes ? totalDays : Math.min(totalDays, completos + (inicio ? inicio.dias_cobertos : 0)),
         dias_no_mes: totalDays,
         fonte: doMes ? 'mensal' : 'diaria',
-        estimado: Boolean(doMes?.estimado),
+        inicio_mensal: inicio ? inicio.dias_cobertos : 0,
+        estimado: Boolean(doMes?.estimado || inicio?.estimado),
       };
     });
 
@@ -63,6 +67,7 @@ export function buildMonthlyConsumption({ devices = [], readings = [], kitnets =
     cobertura: rows.length ? Math.min(...rows.map((r) => r.dias_com_leitura)) / totalDays : 0,
     completo: rows.length > 0 && rows.every((r) => r.dias_com_leitura >= totalDays),
     mensal: rows.some((r) => r.fonte === 'mensal'),
+    inicioMensal: Math.max(0, ...rows.map((r) => r.inicio_mensal)),
   };
 }
 
@@ -78,10 +83,13 @@ export function buildYearHistory({ devices = [], readings = [], monthly = [], ki
         const dia = readings.filter((r) => r.device_id === d.device_id && String(r.dia).startsWith(mes)
           && r.consumo_kwh !== null && r.consumo_kwh !== undefined);
         if (dia.length) {
-          const total = dia.reduce((s, r) => s + Number(r.consumo_kwh), 0);
-          return { kwh: round(total, 1), estimado: false, parcial: dia.filter(diaCompleto).length < daysInMonth(mes) };
+          const inicio = monthly.find((x) => x.device_id === d.device_id && x.competencia === mes && x.dias_cobertos);
+          const n = inicio ? inicio.dias_cobertos : 0;
+          const total = dia.reduce((s, r) => s + Number(r.consumo_kwh), 0) + (inicio ? Number(inicio.consumo_kwh) : 0);
+          const completos = dia.filter((r) => diaCompleto(r) && Number(String(r.dia).slice(8)) > n).length + n;
+          return { kwh: round(total, 1), estimado: Boolean(inicio?.estimado), parcial: completos < daysInMonth(mes) };
         }
-        const m = monthly.find((x) => x.device_id === d.device_id && x.competencia === mes);
+        const m = monthly.find((x) => x.device_id === d.device_id && x.competencia === mes && !x.dias_cobertos);
         return m ? { kwh: round(Number(m.consumo_kwh), 1), estimado: Boolean(m.estimado), parcial: false } : null;
       });
       return {
