@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDailySeries, buildSituacao, buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
+import { bombaLigada, buildBomba, buildDailySeries, buildSituacao, buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
 
 const devices = [
   { device_id: 'k1', nome: 'kitnet 01', tipo: 'kitnet', kitnet_id: 'kit-1', mede_consumo: true },
@@ -200,5 +200,39 @@ describe('visualização', () => {
     expect([...s].map(([id, v]) => [id, v.status])).toEqual([
       ['k1', 'em_uso'], ['k2', 'pouco_uso'], ['k3', 'desligada'], ['k4', 'sem_leitura'],
     ]);
+  });
+});
+
+describe('bomba do poço', () => {
+  // Um dia de meias horas a 0,011 kWh; picos: índice da meia hora -> kWh.
+  const dia = (d, picos = {}) => Array.from({ length: 48 }, (_, i) => ({
+    inicio: new Date(Date.parse(`2026-12-${d}T03:00:00Z`) + i * 1800e3).toISOString(), consumo_kwh: picos[i] ?? 0.011,
+  }));
+
+  it('conta as vezes e o tempo, juntando meias horas seguidas', () => {
+    const { dias } = buildBomba({ halfhours: [...dia(12, { 2: 0.063, 3: 0.131 }), ...dia(13, { 29: 0.195, 39: 0.175, 40: 0.074 }), ...dia(14)] });
+    expect(dias.map((d) => [d.vezes, d.horarios])).toEqual([[1, ['01:00']], [2, ['14:30', '19:30']], [0, []]]);
+    expect(dias[0].minutos).toBe(18);
+    expect(dias[2].minutos).toBe(0);
+  });
+
+  it('uma vez que atravessa a meia-noite conta só no dia em que começou', () => {
+    const { dias } = buildBomba({ halfhours: [...dia(12, { 47: 0.1 }), ...dia(13, { 0: 0.1 })] });
+    expect(dias.map((d) => d.vezes)).toEqual([1, 0]);
+    expect(dias[1].minutos).toBeGreaterThan(0);
+  });
+
+  it('avisa só quando o último dia passa muito do normal', () => {
+    const normais = [12, 13, 14, 15, 16].flatMap((d) => dia(d, { 20: 0.2 }));
+    expect(buildBomba({ halfhours: [...normais, ...dia(17, { 20: 0.2 })] }).alerta).toBe(false);
+    expect(buildBomba({ halfhours: [...normais, ...dia(17, { 20: 0.3, 21: 0.3, 22: 0.3 })] }).alerta).toBe(true);
+    // Com pouco histórico não dá para saber o normal.
+    expect(buildBomba({ halfhours: [...dia(16, { 20: 0.2 }), ...dia(17, { 20: 0.3, 21: 0.3, 22: 0.3 })] }).alerta).toBe(false);
+  });
+
+  it('deixa de fora dia medido em parte e reconhece a bomba ao vivo', () => {
+    expect(buildBomba({ halfhours: dia(12, { 1: 0.2 }).slice(0, 10) }).dias).toEqual([]);
+    expect(bombaLigada(600)).toBe(true);
+    expect(bombaLigada(22)).toBe(false);
   });
 });

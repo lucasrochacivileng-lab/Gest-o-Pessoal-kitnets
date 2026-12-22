@@ -1,10 +1,13 @@
 import React from 'react';
-import { Activity, Moon, Power, WifiOff, Zap } from 'lucide-react';
+import { Activity, Droplets, Moon, Power, WifiOff, Zap } from 'lucide-react';
+import { bombaLigada } from '../../services/energyService.js';
 
 const SITUACAO = {
   em_uso: { label: 'Em uso', icon: Activity, className: 'bg-emerald-50 text-emerald-800' },
   pouco_uso: { label: 'Pouco uso', icon: Moon, className: 'bg-slate-100 text-slate-700' },
   desligada: { label: 'Quase desligada', icon: Power, className: 'bg-amber-50 text-amber-900' },
+  bomba_ligada: { label: 'Bomba ligada', icon: Droplets, className: 'bg-blue-50 text-blue-800' },
+  bomba_parada: { label: 'Bomba parada', icon: Droplets, className: 'bg-slate-100 text-slate-700' },
   sem_leitura: { label: 'Sem leitura', icon: WifiOff, className: 'bg-red-50 text-red-800' },
 };
 
@@ -46,12 +49,15 @@ export function LiveNow({ unidades, situacao, live, aoVivo }) {
         {unidades.map((u) => {
           const d = aoVivoPorId.get(u.device_id);
           const detalhe = d && d.online !== false ? [existe(d.tensao_v) && `${num(d.tensao_v)} V`, existe(d.corrente_a) && `${num(d.corrente_a, 2)} A`].filter(Boolean).join(' · ') : '';
+          // A bomba do poço está no disjuntor da área comum.
+          const bomba = u.tipo === 'area_comum' && d && d.online !== false && existe(d.potencia_w)
+            ? (bombaLigada(d.potencia_w) ? 'bomba_ligada' : 'bomba_parada') : null;
           return (
             <li key={u.device_id} className="min-w-0 rounded-lg border border-slate-200 p-3">
               <p className="truncate text-sm text-slate-600">{u.nome}</p>
               <p className="text-lg font-semibold">{d?.online === false ? 'Offline' : existe(d?.potencia_w) ? `${num(d.potencia_w)} W` : '—'}</p>
               <p className="mb-2 min-h-4 text-xs text-slate-500">{detalhe}</p>
-              <SituacaoBadge status={situacao.get(u.device_id)?.status} />
+              <SituacaoBadge status={bomba || situacao.get(u.device_id)?.status} />
             </li>
           );
         })}

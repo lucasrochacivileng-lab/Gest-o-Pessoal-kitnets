@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import StatePanel from '../components/ui/StatePanel.jsx';
 import { DailyChart } from '../components/energy/DailyChart.jsx';
+import { PumpCard } from '../components/energy/PumpCard.jsx';
 import { LiveNow } from '../components/energy/LiveNow.jsx';
 import { MonthChips } from '../components/ui/MonthChips.jsx';
 import { useReportFilters } from '../hooks/useReportFilters.js';
@@ -10,7 +11,7 @@ import { repository } from '../repository/index.js';
 import { financialService } from '../services/financialService';
 import { energyRepository } from '../services/energyRepository.js';
 import {
-  buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao,
+  buildBomba, buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao,
   MIN_ENVIOS_DIA, missingYesterday, parseValor, PICO_FORTE_KWH, suggestBillFromExpenses,
 } from '../services/energyService.js';
 
@@ -89,6 +90,9 @@ export default function EnergyPage() {
       if (version !== request.current) return;
       setData({ mes: month, devices, readings, halfhours, bill, kitnets, expenses, recent });
       // Fica fora do mês escolhido: o quadro Agora não some ao trocar de mês.
+      const comum = devices.find((d) => d.tipo === 'area_comum' && d.ativo !== false && d.mede_consumo !== false);
+      const meiasBomba = comum ? await energyRepository.deviceHalfhours(comum.device_id).catch(() => null) : null;
+      if (version !== request.current) return;
       const nomes = new Map(kitnets.map((k) => [k.id, String(k.name || '').trim()]));
       setAgora({
         unidades: devices.filter((d) => d.ativo !== false && d.mede_consumo !== false)
@@ -96,6 +100,7 @@ export default function EnergyPage() {
           .sort((a, b) => (a.tipo === 'kitnet' ? 0 : 1) - (b.tipo === 'kitnet' ? 0 : 1)
             || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })),
         situacao: buildSituacao({ devices, recent, fortes }),
+        bomba: meiasBomba ? buildBomba({ halfhours: meiasBomba }) : null,
       });
       const suggestion = suggestBillFromExpenses(expenses, month);
       const inicial = bill ? Number(bill.valor_total) : suggestion ? suggestion.valor : null;
@@ -215,6 +220,7 @@ export default function EnergyPage() {
       ) : null}
 
       {agora ? <LiveNow unidades={agora.unidades} situacao={agora.situacao} live={live} aoVivo={aoVivo} /> : null}
+      {agora?.bomba ? <PumpCard bomba={agora.bomba} /> : null}
 
       <MonthChips value={month} onChange={setMonth} />
 
