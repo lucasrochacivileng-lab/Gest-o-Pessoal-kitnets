@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "check": "pnpm run test && pnpm run build"
+    "test:functions": "node --test --experimental-strip-types \"supabase/functions/**/*.test.ts\"",
+    "check": "pnpm run test && pnpm run test:functions && pnpm run build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.0",
