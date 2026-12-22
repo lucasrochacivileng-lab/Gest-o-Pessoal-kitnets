@@ -16,7 +16,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # O projeto usa pnpm (campo packageManager do package.json); a versão vem de lá.
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
@@ -33,4 +32,4 @@ jobs:
         run: pnpm test
 
       - name: Build production bundle
-        run: pnpm run build
+        run: pnpm build
