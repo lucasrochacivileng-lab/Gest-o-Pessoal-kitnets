@@ -28,9 +28,16 @@ export const energyRepository = {
 
   async readings(monthKey) {
     return check(await supabase.from('energy_readings')
-      .select('device_id, dia, consumo_kwh, origem, potencia_w, online, lido_em')
+      .select('device_id, dia, consumo_kwh, origem, potencia_w, online, lido_em, bruto')
       .gte('dia', `${monthKey}-01`).lt('dia', nextMonth(monthKey)),
     'Não consegui ler o histórico de consumo.');
+  },
+
+  // Leituras dos últimos dias, para avisar quando a gravação diária falhar.
+  async recentReadings() {
+    const desde = new Date(Date.now() - 3 * 86400e3).toISOString().slice(0, 10);
+    return check(await supabase.from('energy_readings').select('device_id, dia, bruto').gte('dia', desde),
+      'Não consegui conferir a gravação diária.');
   },
 
   // Consumo por meia hora do mês (horário de Brasília), em páginas de 1000 linhas.

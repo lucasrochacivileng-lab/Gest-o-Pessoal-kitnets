@@ -7,7 +7,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 //  - leitura ao vivo: só usuário com perfil ADMIN ativo (JWT do app);
 //  - ?salvar=1: chamado pelo agendamento diário com o cabeçalho x-job-key
 //    (chave gerada e guardada no Vault pela migration energy_daily_job);
-//    soma os relatórios de consumo de ontem e de hoje e grava em energy_readings;
+//    soma os relatórios de consumo de hoje e dos 3 dias anteriores e grava em
+//    energy_readings, para recuperar noites em que a gravação falhou;
 //  - ?historico=1&dias=N: mesma chave; refaz os últimos N dias (até 60) com o
 //    histórico de relatórios que a Tuya guarda.
 // O disjuntor manda add_ele a cada 30 min com o gasto desde o último envio, então
@@ -106,6 +107,7 @@ const inicioDiaSP = (dia: string) => Date.parse(`${dia}T00:00:00-03:00`);
 // O valor é dividido entre as meias horas que esse intervalo cruza, na
 // proporção do tempo. Sem envio anterior (ou com intervalo maior), vale 30 min.
 const MEIA_HORA = 30 * 60e3;
+const MIN_ENVIOS_DIA = 40; // um dia inteiro tem cerca de 48 envios
 function dividirPorMeiaHora(
   acc: Map<number, { kwh: number; envios: number }>, de: number, ate: number, kwh: number,
 ) {
@@ -174,6 +176,13 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
       erros.push(`${r.nome}: ${e instanceof Error ? e.message : e}`);
       continue;
     }
+    // O que já está gravado: um dia só é regravado se a Tuya devolver ao menos os
+    // mesmos envios. Ela guarda cerca de 7 dias, e o mais antigo pode vir cortado.
+    const { data: gravadas, error: erroGravadas } = await admin.from("energy_readings")
+      .select("dia, bruto, potencia_w, tensao_v, corrente_a, online").eq("device_id", r.id).gte("dia", primeiro);
+    if (erroGravadas) { erros.push(`${r.nome}: ${erroGravadas.message}`); continue; }
+    // deno-lint-ignore no-explicit-any
+    const jaGravado = new Map<string, any>((gravadas ?? []).map((g: any) => [String(g.dia), g]));
     const porDia = new Map<string, { kwh: number; envios: number }>();
     const porMeiaHora = new Map<number, { kwh: number; envios: number }>();
     let anterior: number | null = null;
@@ -190,9 +199,11 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
       dividirPorMeiaHora(porMeiaHora, de, t, v / 1000);
       anterior = t;
     }
+    const podeGravar = (dia: string) =>
+      (porDia.get(dia)?.envios ?? 0) >= Number(jaGravado.get(dia)?.bruto?.envios ?? 0);
     // Meias horas, para os horários de pico. Falha aqui não impede o consumo do dia.
     // Meias horas de antes do início da busca ficariam incompletas: não regrava.
-    const meias = [...porMeiaHora.entries()].filter(([inicio]) => inicio >= start).map(([inicio, acc]) => ({
+    const meias = [...porMeiaHora.entries()].filter(([inicio]) => inicio >= start && podeGravar(diaSP(inicio))).map(([inicio, acc]) => ({
       device_id: r.id, inicio: new Date(inicio).toISOString(),
       consumo_kwh: Math.round(acc.kwh * 1000) / 1000, envios: acc.envios, lido_em: new Date().toISOString(),
     }));
@@ -201,18 +212,20 @@ async function saveDays(admin: any, accessToken: string, readings: Reading[], di
       if (erroMeias) erros.push(`${r.nome} (meias horas): ${erroMeias.message}`);
       else meiasHoras += meias.length;
     }
-    const linhas = [...porDia.entries()].map(([dia, acc]) => {
+    const linhas = [...porDia.entries()].filter(([dia]) => podeGravar(dia)).map(([dia, acc]) => {
       if (!diaMaisAntigo || dia < diaMaisAntigo) diaMaisAntigo = dia;
       const atual = dia === hoje;
+      // Potência, tensão e corrente são do momento da leitura: nos dias passados, mantém as que já existem.
+      const momento = atual ? r : jaGravado.get(dia);
       return {
         device_id: r.id, dia, consumo_kwh: Math.round(acc.kwh * 1000) / 1000, origem: "tuya_registros",
         contador_kwh: null,
-        potencia_w: atual ? r.potencia_w ?? null : null,
-        tensao_v: atual ? r.tensao_v ?? null : null,
-        corrente_a: atual ? r.corrente_a ?? null : null,
-        online: atual ? r.online ?? null : null,
+        potencia_w: momento?.potencia_w ?? null,
+        tensao_v: momento?.tensao_v ?? null,
+        corrente_a: momento?.corrente_a ?? null,
+        online: momento?.online ?? null,
         lido_em: new Date().toISOString(),
-        bruto: { envios: acc.envios, dia_completo: !atual },
+        bruto: { envios: acc.envios, dia_completo: !atual && acc.envios >= MIN_ENVIOS_DIA },
       };
     });
     if (!linhas.length) continue;
@@ -234,7 +247,7 @@ Deno.serve(async (req) => {
     const url = new URL(req.url);
     const salvar = url.searchParams.get("salvar") === "1";
     const historico = url.searchParams.get("historico") === "1";
-    const dias = historico ? Math.min(Math.max(Number(url.searchParams.get("dias")) || 30, 1), 60) : 1;
+    const dias = historico ? Math.min(Math.max(Number(url.searchParams.get("dias")) || 30, 1), 60) : 3;
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     if (salvar || historico) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, parseValor, suggestBillFromExpenses } from './energyService.js';
+import { buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
 
 const devices = [
   { device_id: 'k1', nome: 'kitnet 01', tipo: 'kitnet', kitnet_id: 'kit-1', mede_consumo: true },
@@ -37,7 +37,7 @@ describe('energyService', () => {
   it('rateia a conta pelo kWh com a área comum à parte', () => {
     const c = buildMonthlyConsumption({ devices, readings, kitnets, monthKey: '2026-12' });
     const r = buildRateio({ consumo: c, valorConta: 110, areaComum: 'proprietario' });
-    expect(r.tarifaMedia).toBe(10);
+    expect(r.tarifaMedia).toBeNull(); // só 2 de 31 dias medidos
     expect(r.kitnets.map((k) => k.valor)).toEqual([50, 50, 0]);
     expect(r.comum.valor).toBe(10);
     expect(r.kitnets.reduce((s, k) => s + k.valor, 0) + r.comum.valor).toBe(110);
@@ -70,20 +70,61 @@ describe('energyService', () => {
     expect(buildRateio({ consumo: c, valorConta: 100 }).kitnets).toEqual([]);
   });
 
-  it('sugere a conta de energia das kitnets lançada no mês seguinte', () => {
+  it('só mostra o custo do kWh com o mês quase todo medido', () => {
+    const mes = (dias, envios = 48) => Array.from({ length: dias }, (_, i) => ({
+      device_id: 'k1', dia: `2026-12-${String(i + 1).padStart(2, '0')}`, consumo_kwh: 1, bruto: { envios },
+    }));
+    const rateio = (r) => buildRateio({
+      consumo: buildMonthlyConsumption({ devices: devices.slice(0, 1), readings: r, kitnets, monthKey: '2026-12' }), valorConta: 31,
+    });
+    expect(rateio(mes(31)).tarifaMedia).toBe(1);
+    expect(rateio(mes(11)).tarifaMedia).toBeNull();
+    expect(rateio(mes(11)).kitnets[0].valor).toBe(31);
+    // Dia com poucos envios é parcial: soma o consumo, mas não conta como dia medido.
+    expect(rateio(mes(31, 9)).tarifaMedia).toBeNull();
+  });
+
+  it('sugere a conta paga de energia das kitnets lançada no mês seguinte', () => {
+    const base = { category: 'Energia', segment: 'kitnets', status: 'pago' };
     const expenses = [
-      { category: 'Energia', segment: 'kitnets', date: '2027-01-10', value: 175.04 },
-      { category: 'Energia', segment: 'pessoal', date: '2027-01-10', value: 70 },
-      { category: 'Energia', segment: 'kitnets', date: '2026-12-10', value: 99 },
+      { ...base, date: '2027-01-10', value: 175.04 },
+      { ...base, segment: 'pessoal', date: '2027-01-10', value: 70 },
+      { ...base, date: '2026-12-10', value: 99 },
     ];
     expect(suggestBillFromExpenses(expenses, '2026-12')).toEqual({ mes: '2027-01', valor: 175.04 });
     expect(suggestBillFromExpenses(expenses, '2026-10')).toBeNull();
+    expect(suggestBillFromExpenses([{ ...base, status: 'pendente', date: '2027-01-01', value: 292.36 }], '2026-12')).toBeNull();
+  });
+
+  it('separa pela referência duas contas lançadas no mesmo mês', () => {
+    const base = { category: 'Energia', segment: 'kitnets', status: 'pago', date: '2026-05-01' };
+    const comRef = [
+      { ...base, value: 896.76, notes: 'Referencia 04/2026, consumo 1024 kWh' },
+      { ...base, value: 672.14, notes: 'Referencia 05/2026, consumo 826 kWh' },
+    ];
+    expect(suggestBillFromExpenses(comRef, '2026-04').valor).toBe(896.76);
+    expect(suggestBillFromExpenses(comRef, '2026-05').valor).toBe(672.14);
+    // Sem referência não dá para saber qual é: não sugere.
+    expect(suggestBillFromExpenses(comRef.map((e) => ({ ...e, notes: '' })), '2026-04')).toBeNull();
+  });
+
+  it('avisa os disjuntores sem a leitura completa de ontem', () => {
+    const now = Date.parse('2026-12-22T14:00:00Z');
+    const recent = [
+      { device_id: 'k1', dia: '2026-12-21', bruto: { envios: 47 } },
+      { device_id: 'k2', dia: '2026-12-21', bruto: { envios: 9 } },
+      { device_id: 'k3', dia: '2026-12-20', bruto: { envios: 48 } },
+      { device_id: 'cg', dia: '2026-12-21', bruto: { envios: 48 } },
+    ];
+    expect(missingYesterday({ devices, recent, now })).toEqual({ dia: '2026-12-21', nomes: ['kitnet 02', 'kitnet 03'] });
   });
 
   it('lê o valor da conta digitado com vírgula ou ponto', () => {
     expect(parseValor('175,04')).toBe(175.04);
     expect(parseValor('1.234,56')).toBe(1234.56);
     expect(parseValor('175.04')).toBe(175.04);
+    expect(parseValor('1.234')).toBe(1234);
+    expect(parseValor('R$ 175,04')).toBe(175.04);
     expect(Number.isNaN(parseValor(''))).toBe(true);
   });
 });
@@ -110,6 +151,13 @@ describe('horários de pico', () => {
     expect(k1.pico).toEqual({ hora: 19, kwh: 0.4 });
     expect(k2.pico.hora).toBe(23);
     expect(k2.dias).toBe(1);
+  });
+
+  it('deixa de fora da média os dias medidos só em parte', () => {
+    const p = buildPeakHours({ devices, halfhours, kitnets, minMeiasPorDia: 2 });
+    // k2 só tem uma meia hora no dia 15: sai da conta.
+    expect(p.kitnets[1]).toMatchObject({ dias: 0, pico: null });
+    expect(p.kitnets[0].dias).toBe(2);
   });
 
   it('soma só as kitnets no perfil geral', () => {

@@ -7,7 +7,7 @@ import { useReportFilters } from '../hooks/useReportFilters.js';
 import { repository } from '../repository/index.js';
 import { financialService } from '../services/financialService';
 import { energyRepository } from '../services/energyRepository.js';
-import { buildMonthlyConsumption, buildPeakHours, buildRateio, parseValor, suggestBillFromExpenses } from '../services/energyService.js';
+import { buildMonthlyConsumption, buildPeakHours, buildRateio, MIN_ENVIOS_DIA, missingYesterday, parseValor, suggestBillFromExpenses } from '../services/energyService.js';
 
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
@@ -70,7 +70,7 @@ export default function EnergyPage() {
       if (version !== request.current) return;
       setAllowed(admin);
       if (!admin) return;
-      const [devices, readings, halfhours, bill, kitnets, expenses] = await Promise.all([
+      const [devices, readings, halfhours, bill, kitnets, expenses, recent] = await Promise.all([
         energyRepository.devices(),
         energyRepository.readings(month),
         // Sem a tabela de meias horas, o resto da tela continua funcionando.
@@ -78,9 +78,10 @@ export default function EnergyPage() {
         energyRepository.bill(month),
         repository.list('Kitnet'),
         repository.list('Expense'),
+        energyRepository.recentReadings(),
       ]);
       if (version !== request.current) return;
-      setData({ devices, readings, halfhours, bill, kitnets, expenses });
+      setData({ mes: month, devices, readings, halfhours, bill, kitnets, expenses, recent });
       const suggestion = suggestBillFromExpenses(expenses, month);
       const inicial = bill ? Number(bill.valor_total) : suggestion ? suggestion.valor : null;
       setValor(inicial === null ? '' : inicial.toFixed(2).replace('.', ','));
@@ -91,6 +92,8 @@ export default function EnergyPage() {
     }
   }, [month]);
 
+  // Troca de mês: limpa a tela antes de carregar, para o valor de um mês não ser salvo em outro.
+  useEffect(() => { setData(null); setValor(''); setMessage(''); }, [month]);
   useEffect(() => { load(); return () => { request.current += 1; }; }, [load]);
 
   const consumo = useMemo(
@@ -98,7 +101,7 @@ export default function EnergyPage() {
     [data, month],
   );
   const picos = useMemo(
-    () => (data?.halfhours ? buildPeakHours({ devices: data.devices, halfhours: data.halfhours, kitnets: data.kitnets }) : null),
+    () => (data?.halfhours ? buildPeakHours({ devices: data.devices, halfhours: data.halfhours, kitnets: data.kitnets, minMeiasPorDia: MIN_ENVIOS_DIA }) : null),
     [data],
   );
   const valorNumber = parseValor(valor);
@@ -107,6 +110,7 @@ export default function EnergyPage() {
     [consumo, valorNumber, areaComum],
   );
   const suggestion = data ? suggestBillFromExpenses(data.expenses, month) : null;
+  const semLeitura = useMemo(() => (data ? missingYesterday(data) : null), [data]);
   const valorPorKitnet = new Map((rateio?.kitnets || []).map((k) => [k.device_id, k]));
   // A parte de cada kitnet só depende do consumo, então aparece mesmo sem a conta salva.
   const kwhMedido = consumo ? consumo.totais.kitnets + consumo.totais.comum + (consumo.totais.outros || 0) : 0;
@@ -117,6 +121,7 @@ export default function EnergyPage() {
   };
 
   const saveBill = async () => {
+    if (data?.mes !== month) return;
     if (!Number.isFinite(valorNumber) || valorNumber <= 0) { setError('Informe o valor da conta de luz.'); return; }
     setSaving(true);
     try {
@@ -183,6 +188,12 @@ export default function EnergyPage() {
       {error ? <p role="alert" className="ds-alert ds-alert-warning">{error} <button type="button" onClick={load} className="underline">Atualizar</button></p> : null}
       {message ? <p role="status" className="ds-alert ds-alert-info">{message}</p> : null}
 
+      {semLeitura?.nomes.length ? (
+        <p role="alert" className="ds-alert ds-alert-warning">
+          A gravação de {semLeitura.dia.split('-').reverse().join('/')} falhou ou veio incompleta para: {semLeitura.nomes.join(', ')}. A próxima, às 23:50, tenta de novo os últimos dias.
+        </p>
+      ) : null}
+
       <MonthChips value={month} onChange={setMonth} />
 
       {!consumo ? <StatePanel type="loading" title="Carregando consumo..." /> : (
@@ -199,12 +210,13 @@ export default function EnergyPage() {
             <div className="ds-card">
               <p className="text-xs uppercase text-slate-500">Custo médio do kWh</p>
               <p className="mt-2 text-2xl font-semibold tabular-nums">{rateio?.tarifaMedia ? money(rateio.tarifaMedia) : '—'}</p>
+              {rateio?.total > 0 && !rateio.tarifaMedia ? <p className="mt-1 text-xs text-slate-500">Aparece com o mês quase todo medido.</p> : null}
             </div>
           </div>
 
           {!consumo.completo && consumo.kitnets.length > 0 ? (
             <p className="ds-alert ds-alert-info">
-              Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos.
+              Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos, e o rateio é uma estimativa: divide a conta do mês inteiro pela proporção desses dias.
             </p>
           ) : null}
 
@@ -275,7 +287,7 @@ export default function EnergyPage() {
             </div>
           )}
           <p className="text-xs text-slate-500">
-            A conta é dividida na proporção do consumo medido de cada disjuntor. As arandelas não medem consumo, então entram na diferença da conta.
+            A conta é dividida na proporção do consumo medido de cada disjuntor. As arandelas e o que não passa pelos disjuntores não são medidos: esse gasto está dentro da conta e acaba repartido entre todos na mesma proporção.
           </p>
 
           <div className="ds-card space-y-4">
