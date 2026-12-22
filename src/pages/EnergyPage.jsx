@@ -323,7 +323,7 @@ export default function EnergyPage() {
             </div>
           )}
           <p className="text-xs text-slate-500">
-            A conta é dividida na proporção do consumo medido de cada disjuntor. As arandelas e o que não passa pelos disjuntores não são medidos: esse gasto está dentro da conta e acaba repartido entre todos na mesma proporção.
+            A conta é dividida na proporção do consumo medido de cada disjuntor. A área comum é o circuito do condomínio: bomba do poço e boia, câmeras e arandelas. O que não passa pelos disjuntores está dentro da conta e acaba repartido entre todos na mesma proporção.
           </p>
 
           <div className="ds-card space-y-4">
