@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bombaLigada, buildBomba, buildDailySeries, buildSituacao, buildMonthlyConsumption, buildPeakHours, buildRateio, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
+import { bombaLigada, buildBomba, buildDailySeries, buildSituacao, buildMonthlyConsumption, buildPeakHours, buildRateio, buildYearHistory, daysInMonth, missingYesterday, parseValor, suggestBillFromExpenses } from './energyService.js';
 
 const devices = [
   { device_id: 'k1', nome: 'kitnet 01', tipo: 'kitnet', kitnet_id: 'kit-1', mede_consumo: true },
@@ -234,5 +234,38 @@ describe('bomba do poço', () => {
     expect(buildBomba({ halfhours: dia(12, { 1: 0.2 }).slice(0, 10) }).dias).toEqual([]);
     expect(bombaLigada(600)).toBe(true);
     expect(bombaLigada(22)).toBe(false);
+  });
+});
+
+describe('histórico mensal', () => {
+  const monthly = [
+    { device_id: 'k2', competencia: '2026-11', consumo_kwh: 118.65 },
+    { device_id: 'k3', competencia: '2026-11', consumo_kwh: 50, estimado: true },
+    { device_id: 'k1', competencia: '2026-11', consumo_kwh: 500 },
+    { device_id: 'k2', competencia: '2026-12', consumo_kwh: 999 },
+  ];
+
+  it('usa o total do mês só para quem não tem leitura diária no mês', () => {
+    const c = buildMonthlyConsumption({ devices, readings, kitnets, monthKey: '2026-11', monthly });
+    const [k1, k2, k3] = c.kitnets;
+    expect(k1.kwh).toBe(99);
+    expect(k1.fonte).toBe('diaria');
+    expect(k2.kwh).toBe(118.65);
+    expect(k2.fonte).toBe('mensal');
+    expect(k2.dias_com_leitura).toBe(30);
+    expect(k3.estimado).toBe(true);
+    expect(c.mensal).toBe(true);
+    const dez = buildMonthlyConsumption({ devices, readings, kitnets, monthKey: '2026-12', monthly });
+    expect(dez.kitnets[1].kwh).toBe(5);
+    expect(dez.mensal).toBe(false);
+  });
+
+  it('monta o ano só com os meses que têm dado', () => {
+    const h = buildYearHistory({ devices, readings, monthly, kitnets, year: '2026' });
+    expect(h.meses).toEqual(['2026-11', '2026-12']);
+    const k2 = h.linhas.find((l) => l.device_id === 'k2');
+    expect(k2.valores.map((v) => v.kwh)).toEqual([118.7, 5]);
+    expect(h.linhas.find((l) => l.device_id === 'k3').valores[0].estimado).toBe(true);
+    expect(h.linhas.at(-1).tipo).toBe('area_comum');
   });
 });

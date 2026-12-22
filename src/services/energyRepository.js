@@ -74,6 +74,30 @@ export const energyRepository = {
     return linhas;
   },
 
+  // Totais mensais de outra fonte (app Smart Life), para os meses sem leitura diária.
+  async monthly(year) {
+    return check(await supabase.from('energy_monthly')
+      .select('device_id, competencia, consumo_kwh, origem, estimado, observacao')
+      .gte('competencia', `${year}-01`).lte('competencia', `${year}-12`),
+    'Não consegui ler o histórico mensal.');
+  },
+
+  // Leituras diárias do ano, em páginas de 1000 linhas.
+  async readingsYear(year) {
+    const linhas = [];
+    for (let de = 0; de < 20000; de += 1000) {
+      const pagina = check(await supabase.from('energy_readings')
+        .select('device_id, dia, consumo_kwh, bruto')
+        .gte('dia', `${year}-01-01`).lte('dia', `${year}-12-31`)
+        .order('device_id').order('dia')
+        .range(de, de + 999),
+      'Não consegui ler o histórico do ano.');
+      linhas.push(...pagina);
+      if (pagina.length < 1000) break;
+    }
+    return linhas;
+  },
+
   async bill(monthKey) {
     return check(await supabase.from('energy_bills').select('*').eq('competencia', monthKey).maybeSingle(),
       'Não consegui ler a conta de luz salva.');

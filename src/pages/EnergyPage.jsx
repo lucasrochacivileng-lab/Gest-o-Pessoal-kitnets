@@ -11,7 +11,7 @@ import { repository } from '../repository/index.js';
 import { financialService } from '../services/financialService';
 import { energyRepository } from '../services/energyRepository.js';
 import {
-  buildBomba, buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao,
+  buildBomba, buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao, buildYearHistory,
   MIN_ENVIOS_DIA, missingYesterday, parseValor, PICO_FORTE_KWH, suggestBillFromExpenses,
 } from '../services/energyService.js';
 
@@ -76,7 +76,8 @@ export default function EnergyPage() {
       if (version !== request.current) return;
       setAllowed(admin);
       if (!admin) return;
-      const [devices, readings, halfhours, bill, kitnets, expenses, recent, fortes] = await Promise.all([
+      const ano = month.slice(0, 4);
+      const [devices, readings, halfhours, bill, kitnets, expenses, recent, fortes, monthly, readingsAno] = await Promise.all([
         energyRepository.devices(),
         energyRepository.readings(month),
         // Sem a tabela de meias horas, o resto da tela continua funcionando.
@@ -86,9 +87,12 @@ export default function EnergyPage() {
         repository.list('Expense'),
         energyRepository.recentReadings(),
         energyRepository.recentPeaks(PICO_FORTE_KWH).catch(() => []),
+        // Totais dos meses antes da gravação diária (prints do Smart Life). Sem a tabela, fica vazio.
+        energyRepository.monthly(ano).catch(() => []),
+        energyRepository.readingsYear(ano).catch(() => []),
       ]);
       if (version !== request.current) return;
-      setData({ mes: month, devices, readings, halfhours, bill, kitnets, expenses, recent });
+      setData({ mes: month, devices, readings, halfhours, bill, kitnets, expenses, recent, monthly, readingsAno });
       // Fica fora do mês escolhido: o quadro Agora não some ao trocar de mês.
       const comum = devices.find((d) => d.tipo === 'area_comum' && d.ativo !== false && d.mede_consumo !== false);
       const meiasBomba = comum ? await energyRepository.deviceHalfhours(comum.device_id).catch(() => null) : null;
@@ -118,6 +122,10 @@ export default function EnergyPage() {
 
   const consumo = useMemo(
     () => (data ? buildMonthlyConsumption({ ...data, monthKey: month }) : null),
+    [data, month],
+  );
+  const historico = useMemo(
+    () => (data ? buildYearHistory({ devices: data.devices, readings: data.readingsAno, monthly: data.monthly, kitnets: data.kitnets, year: month.slice(0, 4) }) : null),
     [data, month],
   );
   const picos = useMemo(
@@ -242,13 +250,19 @@ export default function EnergyPage() {
             </div>
           </div>
 
+          {consumo.mensal ? (
+            <p className="ds-alert ds-alert-info">
+              O consumo de {monthLabel(month)} vem do total do mês no app Smart Life, porque a gravação diária só começou em 11/12/2026. Por isso este mês não tem consumo por dia nem horários de pico.
+            </p>
+          ) : null}
+
           {!consumo.completo && consumo.kitnets.length > 0 ? (
             <p className="ds-alert ds-alert-info">
               Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos, e o rateio é uma estimativa: divide a conta do mês inteiro pela proporção desses dias.
             </p>
           ) : null}
 
-          {agora && consumo.kitnets.length > 0 ? (
+          {agora && consumo.kitnets.length > 0 && !consumo.mensal ? (
             <DailyChart dias={dias} unidades={agora.unidades} selecionada={unidade} onSelect={setUnidade} />
           ) : null}
 
@@ -293,7 +307,7 @@ export default function EnergyPage() {
                     const share = valorPorKitnet.get(row.device_id);
                     return (
                       <tr key={row.device_id} className="border-t border-slate-100 dark:border-slate-800">
-                        <td className="px-4 py-3"><span className="whitespace-nowrap">{row.nome}</span>{row.dias_com_leitura < row.dias_no_mes ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-slate-500">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}
+                        <td className="px-4 py-3"><span className="whitespace-nowrap">{row.nome}</span>{row.estimado ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-amber-700">estimado</span> : null}{row.dias_com_leitura < row.dias_no_mes ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-slate-500">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}
                           <div className="mt-1.5 h-1.5 max-w-64 rounded-full bg-slate-100" aria-hidden="true">
                             <div className="h-full rounded-full bg-blue-600" style={{ width: `${maiorConsumo > 0 ? (row.kwh / maiorConsumo) * 100 : 0}%` }} />
                           </div>
@@ -325,6 +339,43 @@ export default function EnergyPage() {
           <p className="text-xs text-slate-500">
             A conta é dividida na proporção do consumo medido de cada disjuntor. A área comum é o circuito do condomínio: bomba do poço e boia, câmeras e arandelas. O que não passa pelos disjuntores está dentro da conta e acaba repartido entre todos na mesma proporção.
           </p>
+
+          {historico?.meses.length ? (
+            <div className="ds-card space-y-3">
+              <h2 className="text-base font-semibold">Mês a mês em {month.slice(0, 4)}</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-sm tabular-nums">
+                  <thead className="text-xs font-semibold uppercase text-slate-500">
+                    <tr>
+                      <th className="sticky left-0 bg-white py-2 pr-3 text-left dark:bg-slate-900">Unidade</th>
+                      {historico.meses.map((m) => (
+                        <th key={m} className="px-2 py-2">
+                          <button type="button" onClick={() => setMonth(m)} className={m === month ? 'text-blue-700 underline' : 'hover:underline'}>
+                            {MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3)}
+                          </button>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historico.linhas.map((l) => (
+                      <tr key={l.device_id} className="border-t border-slate-100 dark:border-slate-800">
+                        <td className="sticky left-0 whitespace-nowrap bg-white py-2 pr-3 text-left dark:bg-slate-900">{l.nome}</td>
+                        {l.valores.map((v, i) => (
+                          <td key={historico.meses[i]} className={`whitespace-nowrap px-2 py-2 ${v?.estimado || v?.parcial ? 'text-slate-400' : ''}`}>
+                            {v ? `${Math.round(v.kwh).toLocaleString('pt-BR')}${v.estimado ? '*' : ''}${v.parcial ? '¹' : ''}` : '—'}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-slate-500">
+                Em kWh. Até novembro, os números vêm do total do mês no app Smart Life; depois, da gravação diária. * estimado. ¹ mês com dias sem leitura. Toque no mês para ver o rateio dele.
+              </p>
+            </div>
+          ) : null}
 
           <div className="ds-card space-y-4">
             <h2 className="text-base font-semibold">Horários de pico</h2>

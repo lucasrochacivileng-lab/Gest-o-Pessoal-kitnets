@@ -23,7 +23,9 @@ const byName = (a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', {
 
 // Soma o consumo diário de cada disjuntor no mês (YYYY-MM).
 // devices: linhas de energy_devices; readings: linhas de energy_readings.
-export function buildMonthlyConsumption({ devices = [], readings = [], kitnets = [], monthKey }) {
+// monthly: linhas de energy_monthly (total do mês vindo do app Smart Life). Só valem
+// para o disjuntor que não tem nenhuma leitura diária no mês.
+export function buildMonthlyConsumption({ devices = [], readings = [], kitnets = [], monthKey, monthly = [] }) {
   const kitnetName = new Map(kitnets.map((k) => [k.id, String(k.name || '').trim()]));
   const totalDays = daysInMonth(monthKey);
   const rows = devices
@@ -31,15 +33,20 @@ export function buildMonthlyConsumption({ devices = [], readings = [], kitnets =
     .map((device) => {
       const own = readings.filter((r) => r.device_id === device.device_id && String(r.dia).startsWith(monthKey));
       const withValue = own.filter((r) => r.consumo_kwh !== null && r.consumo_kwh !== undefined);
-      const kwh = withValue.reduce((sum, r) => sum + Number(r.consumo_kwh), 0);
+      const doMes = !withValue.length
+        ? monthly.find((m) => m.device_id === device.device_id && m.competencia === monthKey)
+        : null;
+      const kwh = doMes ? Number(doMes.consumo_kwh) : withValue.reduce((sum, r) => sum + Number(r.consumo_kwh), 0);
       return {
         device_id: device.device_id,
         nome: (device.kitnet_id && kitnetName.get(device.kitnet_id)) || device.nome,
         tipo: device.tipo,
         kitnet_id: device.kitnet_id || null,
         kwh: round(kwh, 3),
-        dias_com_leitura: withValue.filter(diaCompleto).length,
+        dias_com_leitura: doMes ? totalDays : withValue.filter(diaCompleto).length,
         dias_no_mes: totalDays,
+        fonte: doMes ? 'mensal' : 'diaria',
+        estimado: Boolean(doMes?.estimado),
       };
     });
 
@@ -55,6 +62,40 @@ export function buildMonthlyConsumption({ devices = [], readings = [], kitnets =
     // Parte do mês coberta pelo disjuntor com menos dias inteiros medidos.
     cobertura: rows.length ? Math.min(...rows.map((r) => r.dias_com_leitura)) / totalDays : 0,
     completo: rows.length > 0 && rows.every((r) => r.dias_com_leitura >= totalDays),
+    mensal: rows.some((r) => r.fonte === 'mensal'),
+  };
+}
+
+// Consumo de cada disjuntor em cada mês do ano: total do mês (energy_monthly) ou
+// soma das leituras diárias. Meses sem nenhum dado ficam de fora das colunas.
+export function buildYearHistory({ devices = [], readings = [], monthly = [], kitnets = [], year }) {
+  const meses = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const kitnetName = new Map(kitnets.map((k) => [k.id, String(k.name || '').trim()]));
+  const linhas = devices
+    .filter((d) => d.ativo !== false && d.mede_consumo !== false && (d.tipo === 'kitnet' || d.tipo === 'area_comum'))
+    .map((d) => {
+      const valores = meses.map((mes) => {
+        const dia = readings.filter((r) => r.device_id === d.device_id && String(r.dia).startsWith(mes)
+          && r.consumo_kwh !== null && r.consumo_kwh !== undefined);
+        if (dia.length) {
+          const total = dia.reduce((s, r) => s + Number(r.consumo_kwh), 0);
+          return { kwh: round(total, 1), estimado: false, parcial: dia.filter(diaCompleto).length < daysInMonth(mes) };
+        }
+        const m = monthly.find((x) => x.device_id === d.device_id && x.competencia === mes);
+        return m ? { kwh: round(Number(m.consumo_kwh), 1), estimado: Boolean(m.estimado), parcial: false } : null;
+      });
+      return {
+        device_id: d.device_id,
+        tipo: d.tipo,
+        nome: (d.kitnet_id && kitnetName.get(d.kitnet_id)) || d.nome,
+        valores,
+      };
+    })
+    .sort((a, b) => (a.tipo === 'kitnet' ? 0 : 1) - (b.tipo === 'kitnet' ? 0 : 1) || byName(a, b));
+  const usados = meses.map((_, i) => linhas.some((l) => l.valores[i])).map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
+  return {
+    meses: usados.map((i) => meses[i]),
+    linhas: linhas.map((l) => ({ ...l, valores: usados.map((i) => l.valores[i]) })),
   };
 }
 
