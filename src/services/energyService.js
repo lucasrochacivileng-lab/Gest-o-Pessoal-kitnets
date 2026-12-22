@@ -204,3 +204,45 @@ export function missingYesterday({ devices = [], recent = [], now = Date.now() }
     .map((d) => d.nome);
   return { dia: ontem, nomes };
 }
+
+// Consumo de cada dia do mês: soma das kitnets, ou de um disjuntor só.
+// Dia sem leitura vem com kwh null (não é zero).
+export function buildDailySeries({ devices = [], readings = [], monthKey, deviceId = null }) {
+  const alvo = devices.filter((d) => d.ativo !== false && d.mede_consumo !== false
+    && (deviceId ? d.device_id === deviceId : d.tipo === 'kitnet'));
+  const ids = new Set(alvo.map((d) => d.device_id));
+  return Array.from({ length: daysInMonth(monthKey) }, (_, i) => {
+    const dia = `${monthKey}-${String(i + 1).padStart(2, '0')}`;
+    const doDia = readings.filter((r) => ids.has(r.device_id) && String(r.dia) === dia
+      && r.consumo_kwh !== null && r.consumo_kwh !== undefined);
+    return {
+      dia,
+      kwh: doDia.length ? round(doDia.reduce((s, r) => s + Number(r.consumo_kwh), 0), 3) : null,
+      parcial: doDia.length > 0 && (doDia.length < ids.size || !doDia.every(diaCompleto)),
+    };
+  });
+}
+
+// Limites da situação de cada kitnet. São uma estimativa pelo consumo, não uma certeza.
+export const PICO_FORTE_KWH = 0.2; // em meia hora: chuveiro, ferro, micro-ondas
+const DIA_EM_USO_KWH = 2.3; // acima do que geladeira e aparelhos em espera gastam
+const DIA_DESLIGADA_KWH = 0.3; // nem uma geladeira ligada
+
+// Situação de cada kitnet pelos últimos 3 dias completos.
+// fortes: meias horas recentes com consumo de PICO_FORTE_KWH ou mais.
+export function buildSituacao({ devices = [], recent = [], fortes = [], now = Date.now() }) {
+  const dias = [1, 2, 3].map((n) => diaSP(new Date(now - n * 24 * 3600e3).toISOString()));
+  return new Map(devices.filter((d) => d.tipo === 'kitnet').map((d) => {
+    const lidos = recent.filter((r) => r.device_id === d.device_id && dias.includes(String(r.dia))
+      && diaCompleto(r) && r.consumo_kwh !== null && r.consumo_kwh !== undefined);
+    if (!lidos.length) return [d.device_id, { status: 'sem_leitura', media: null }];
+    const valores = lidos.map((r) => Number(r.consumo_kwh));
+    const media = round(valores.reduce((s, v) => s + v, 0) / valores.length, 2);
+    const pico = fortes.some((h) => h.device_id === d.device_id
+      && Number(h.consumo_kwh) >= PICO_FORTE_KWH && dias.includes(diaSP(h.inicio)));
+    let status = 'pouco_uso';
+    if (pico || Math.max(...valores) >= DIA_EM_USO_KWH) status = 'em_uso';
+    else if (media < DIA_DESLIGADA_KWH) status = 'desligada';
+    return [d.device_id, { status, media }];
+  }));
+}

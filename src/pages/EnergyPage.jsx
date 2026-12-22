@@ -1,21 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Zap } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import StatePanel from '../components/ui/StatePanel.jsx';
+import { DailyChart } from '../components/energy/DailyChart.jsx';
+import { LiveNow } from '../components/energy/LiveNow.jsx';
 import { MonthChips } from '../components/ui/MonthChips.jsx';
 import { useReportFilters } from '../hooks/useReportFilters.js';
 import { repository } from '../repository/index.js';
 import { financialService } from '../services/financialService';
 import { energyRepository } from '../services/energyRepository.js';
-import { buildMonthlyConsumption, buildPeakHours, buildRateio, MIN_ENVIOS_DIA, missingYesterday, parseValor, suggestBillFromExpenses } from '../services/energyService.js';
+import {
+  buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao,
+  MIN_ENVIOS_DIA, missingYesterday, parseValor, PICO_FORTE_KWH, suggestBillFromExpenses,
+} from '../services/energyService.js';
 
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
 const MONTH_NAMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const AO_VIVO_MS = 30000; // a cada 30 s: 3 chamadas à Tuya por leitura
 const AO_VIVO_LIMITE_MS = 10 * 60000; // pausa depois de 10 min para poupar a cota da Tuya
-const num = (value, digits) => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: digits });
-const medida = (value, unit, digits = 0) => (value === undefined || value === null ? null : `${num(value, digits)} ${unit}`);
 const faixa = (hora) => `${hora}h às ${(hora + 1) % 24}h`;
 
 // Barras das 24 horas do dia; a hora de pico fica destacada.
@@ -59,6 +62,8 @@ export default function EnergyPage() {
   const [live, setLive] = useState(null);
   const [reading, setReading] = useState(false);
   const [aoVivo, setAoVivo] = useState(true);
+  const [agora, setAgora] = useState(null);
+  const [unidade, setUnidade] = useState('');
   const request = useRef(0);
   const aoVivoDesde = useRef(Date.now());
 
@@ -70,7 +75,7 @@ export default function EnergyPage() {
       if (version !== request.current) return;
       setAllowed(admin);
       if (!admin) return;
-      const [devices, readings, halfhours, bill, kitnets, expenses, recent] = await Promise.all([
+      const [devices, readings, halfhours, bill, kitnets, expenses, recent, fortes] = await Promise.all([
         energyRepository.devices(),
         energyRepository.readings(month),
         // Sem a tabela de meias horas, o resto da tela continua funcionando.
@@ -79,9 +84,19 @@ export default function EnergyPage() {
         repository.list('Kitnet'),
         repository.list('Expense'),
         energyRepository.recentReadings(),
+        energyRepository.recentPeaks(PICO_FORTE_KWH).catch(() => []),
       ]);
       if (version !== request.current) return;
       setData({ mes: month, devices, readings, halfhours, bill, kitnets, expenses, recent });
+      // Fica fora do mês escolhido: o quadro Agora não some ao trocar de mês.
+      const nomes = new Map(kitnets.map((k) => [k.id, String(k.name || '').trim()]));
+      setAgora({
+        unidades: devices.filter((d) => d.ativo !== false && d.mede_consumo !== false)
+          .map((d) => ({ device_id: d.device_id, tipo: d.tipo, nome: nomes.get(d.kitnet_id) || d.nome }))
+          .sort((a, b) => (a.tipo === 'kitnet' ? 0 : 1) - (b.tipo === 'kitnet' ? 0 : 1)
+            || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })),
+        situacao: buildSituacao({ devices, recent, fortes }),
+      });
       const suggestion = suggestBillFromExpenses(expenses, month);
       const inicial = bill ? Number(bill.valor_total) : suggestion ? suggestion.valor : null;
       setValor(inicial === null ? '' : inicial.toFixed(2).replace('.', ','));
@@ -110,6 +125,11 @@ export default function EnergyPage() {
     [consumo, valorNumber, areaComum],
   );
   const suggestion = data ? suggestBillFromExpenses(data.expenses, month) : null;
+  const dias = useMemo(
+    () => (data ? buildDailySeries({ ...data, monthKey: month, deviceId: unidade || null }) : []),
+    [data, month, unidade],
+  );
+  const maiorConsumo = consumo ? Math.max(...consumo.kitnets.map((k) => k.kwh), 0) : 0;
   const semLeitura = useMemo(() => (data ? missingYesterday(data) : null), [data]);
   const valorPorKitnet = new Map((rateio?.kitnets || []).map((k) => [k.device_id, k]));
   // A parte de cada kitnet só depende do consumo, então aparece mesmo sem a conta salva.
@@ -194,6 +214,8 @@ export default function EnergyPage() {
         </p>
       ) : null}
 
+      {agora ? <LiveNow unidades={agora.unidades} situacao={agora.situacao} live={live} aoVivo={aoVivo} /> : null}
+
       <MonthChips value={month} onChange={setMonth} />
 
       {!consumo ? <StatePanel type="loading" title="Carregando consumo..." /> : (
@@ -218,6 +240,10 @@ export default function EnergyPage() {
             <p className="ds-alert ds-alert-info">
               Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos, e o rateio é uma estimativa: divide a conta do mês inteiro pela proporção desses dias.
             </p>
+          ) : null}
+
+          {agora && consumo.kitnets.length > 0 ? (
+            <DailyChart dias={dias} unidades={agora.unidades} selecionada={unidade} onSelect={setUnidade} />
           ) : null}
 
           <div className="ds-card space-y-3">
@@ -261,8 +287,12 @@ export default function EnergyPage() {
                     const share = valorPorKitnet.get(row.device_id);
                     return (
                       <tr key={row.device_id} className="border-t border-slate-100 dark:border-slate-800">
-                        <td className="px-4 py-3">{row.nome}{row.dias_com_leitura < row.dias_no_mes ? <span className="ml-2 text-xs text-slate-400">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{kwh(row.kwh)}</td>
+                        <td className="px-4 py-3"><span className="whitespace-nowrap">{row.nome}</span>{row.dias_com_leitura < row.dias_no_mes ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-slate-500">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}
+                          <div className="mt-1.5 h-1.5 max-w-64 rounded-full bg-slate-100" aria-hidden="true">
+                            <div className="h-full rounded-full bg-blue-600" style={{ width: `${maiorConsumo > 0 ? (row.kwh / maiorConsumo) * 100 : 0}%` }} />
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(row.kwh)}</td>
                         <td className="px-4 py-3 text-right tabular-nums">{parte(row) !== null ? `${parte(row).toLocaleString('pt-BR')}%` : '—'}</td>
                         <td className="px-4 py-3 text-right font-semibold tabular-nums">{share ? money(share.valor) : '—'}</td>
                       </tr>
@@ -270,17 +300,17 @@ export default function EnergyPage() {
                   })}
                   <tr className="border-t border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-800/40">
                     <td className="px-4 py-3 text-slate-600">Área comum {areaComum === 'dividir' ? '(dividida nas kitnets)' : '(fica com você)'}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.comum)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.comum)}</td>
                     <td className="px-4 py-3" />
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">{rateio ? money(rateio.comum.valor) : '—'}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">{rateio?.total > 0 ? money(rateio.comum.valor) : '—'}</td>
                   </tr>
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-200 font-semibold dark:border-slate-700">
                     <td className="px-4 py-3">Total</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.geral)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.geral)}</td>
                     <td className="px-4 py-3" />
-                    <td className="px-4 py-3 text-right tabular-nums">{rateio ? money(rateio.total) : '—'}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{rateio?.total > 0 ? money(rateio.total) : '—'}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -319,30 +349,6 @@ export default function EnergyPage() {
           </div>
         </>
       )}
-
-      {live ? (
-        <div className="ds-card space-y-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-semibold"><Zap className="h-4 w-4" /> Agora</h2>
-            <p className="text-xs text-slate-500">
-              {aoVivo
-                ? `Atualiza sozinho a cada 30 segundos. Última leitura às ${new Date(live.lido_em).toLocaleTimeString('pt-BR')}.`
-                : 'Atualização automática pausada. Toque em Ler agora para retomar.'}
-            </p>
-          </div>
-          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
-            {live.dispositivos.map((d) => {
-              const partes = [medida(d.potencia_w, 'W'), medida(d.tensao_v, 'V', 1), medida(d.corrente_a, 'A', 2)].filter(Boolean);
-              return (
-                <li key={d.id} className="flex justify-between gap-3 py-1.5">
-                  <span>{d.nome}{d.online === false ? ' (offline)' : ''}</span>
-                  <span className="tabular-nums text-right text-slate-600">{partes.length ? partes.join(' · ') : '—'}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : null}
     </div>
   );
 }
