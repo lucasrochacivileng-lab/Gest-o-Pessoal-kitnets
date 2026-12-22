@@ -70,4 +70,4 @@ O Advisor indica que a protecao de senhas comprometidas esta desativada. Isso e 
 
 ## Integracao continua
 
-`.github/workflows/pull-request.yml` executa `npm ci`, `npm test` e `npm run build` em todo Pull Request para `main`, sem secrets do Supabase. Os testes SQL autenticados permanecem separados porque dependem de PostgreSQL com RLS e claims configurados.
+`.github/workflows/pull-request.yml` executa `pnpm install --frozen-lockfile`, `pnpm test` e `pnpm run build` em todo Pull Request para `main`, sem secrets do Supabase. Os testes SQL autenticados permanecem separados porque dependem de PostgreSQL com RLS e claims configurados.
