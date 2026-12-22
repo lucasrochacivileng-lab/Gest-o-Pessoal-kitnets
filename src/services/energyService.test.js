@@ -269,3 +269,21 @@ describe('histórico mensal', () => {
     expect(h.linhas.at(-1).tipo).toBe('area_comum');
   });
 });
+
+describe('começo do mês de outra fonte', () => {
+  it('soma os dias 1 a N às leituras diárias e conta esses dias como medidos', () => {
+    const leituras = [
+      { device_id: 'k1', dia: '2026-12-11', consumo_kwh: 0.5, bruto: { envios: 9 } },
+      { device_id: 'k1', dia: '2026-12-12', consumo_kwh: 3, bruto: { envios: 48 } },
+    ];
+    const inicio = [{ device_id: 'k1', competencia: '2026-12', consumo_kwh: 26.27, dias_cobertos: 11, estimado: true }];
+    const c = buildMonthlyConsumption({ devices, readings: leituras, kitnets, monthKey: '2026-12', monthly: inicio });
+    const k1 = c.kitnets[0];
+    expect(k1.kwh).toBe(29.77);
+    expect(k1.dias_com_leitura).toBe(12);
+    expect(k1.estimado).toBe(true);
+    expect(c.inicioMensal).toBe(11);
+    const h = buildYearHistory({ devices, readings: leituras, monthly: inicio, kitnets, year: '2026' });
+    expect(h.linhas.find((l) => l.device_id === 'k1').valores[0].kwh).toBe(29.8);
+  });
+});

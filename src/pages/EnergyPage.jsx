@@ -256,6 +256,12 @@ export default function EnergyPage() {
             </p>
           ) : null}
 
+          {consumo.inicioMensal ? (
+            <p className="ds-alert ds-alert-info">
+              Os dias 1 a {consumo.inicioMensal} de {monthLabel(month)} vêm do app Smart Life, porque a gravação diária só começou no fim do dia {consumo.inicioMensal}. Eles entram no total de cada kitnet, mas não no consumo por dia.
+            </p>
+          ) : null}
+
           {!consumo.completo && consumo.kitnets.length > 0 ? (
             <p className="ds-alert ds-alert-info">
               Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos, e o rateio é uma estimativa: divide a conta do mês inteiro pela proporção desses dias.

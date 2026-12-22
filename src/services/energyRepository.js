@@ -77,7 +77,7 @@ export const energyRepository = {
   // Totais mensais de outra fonte (app Smart Life), para os meses sem leitura diária.
   async monthly(year) {
     return check(await supabase.from('energy_monthly')
-      .select('device_id, competencia, consumo_kwh, origem, estimado, observacao')
+      .select('device_id, competencia, consumo_kwh, origem, estimado, observacao, dias_cobertos')
       .gte('competencia', `${year}-01`).lte('competencia', `${year}-12`),
     'Não consegui ler o histórico mensal.');
   },
