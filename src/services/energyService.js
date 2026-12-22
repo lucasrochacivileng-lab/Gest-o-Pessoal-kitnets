@@ -11,6 +11,14 @@ export function daysInMonth(monthKey) {
   return new Date(year, month, 0).getDate();
 }
 
+// Um dia inteiro tem cerca de 48 envios do disjuntor (um a cada 30 min).
+// Com menos de 40, o dia conta como parcial.
+export const MIN_ENVIOS_DIA = 40;
+const diaCompleto = (r) => {
+  const envios = r.bruto?.envios;
+  return envios === undefined || envios === null || Number(envios) >= MIN_ENVIOS_DIA;
+};
+
 const byName = (a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true });
 
 // Soma o consumo diário de cada disjuntor no mês (YYYY-MM).
@@ -30,7 +38,7 @@ export function buildMonthlyConsumption({ devices = [], readings = [], kitnets =
         tipo: device.tipo,
         kitnet_id: device.kitnet_id || null,
         kwh: round(kwh, 3),
-        dias_com_leitura: withValue.length,
+        dias_com_leitura: withValue.filter(diaCompleto).length,
         dias_no_mes: totalDays,
       };
     });
@@ -44,6 +52,8 @@ export function buildMonthlyConsumption({ devices = [], readings = [], kitnets =
     comum,
     outros,
     totais: { kitnets: sum(kitnetRows), comum: sum(comum), outros: sum(outros), geral: sum(rows) },
+    // Parte do mês coberta pelo disjuntor com menos dias inteiros medidos.
+    cobertura: rows.length ? Math.min(...rows.map((r) => r.dias_com_leitura)) / totalDays : 0,
     completo: rows.length > 0 && rows.every((r) => r.dias_com_leitura >= totalDays),
   };
 }
@@ -60,6 +70,9 @@ function splitCents(totalCents, weights) {
   for (let k = 0; k < order.length && rest > 0; k++, rest--) floors[order[k][1]]++;
   return floors;
 }
+
+// Abaixo desta cobertura do mês, conta ÷ kWh medido daria um custo por kWh falso.
+export const COBERTURA_MINIMA = 0.9;
 
 // Rateio da conta de luz pelo consumo medido.
 // O valor da conta é dividido na proporção do kWh de cada disjuntor medido.
@@ -94,7 +107,8 @@ export function buildRateio({ consumo, valorConta, areaComum = 'proprietario' })
     valor: kitnetCents[i] / 100,
   }));
   return {
-    tarifaMedia: round(totalCents / 100 / totalKwh, 4),
+    // A conta é do mês inteiro: só dá para achar o custo do kWh com o mês quase todo medido.
+    tarifaMedia: consumo.cobertura >= COBERTURA_MINIMA ? round(totalCents / 100 / totalKwh, 4) : null,
     kitnets,
     comum: { kwh: consumo.totais.comum, valor: comumRestante / 100 },
     outros: { kwh: consumo.totais.outros, valor: outrosCents / 100 },
@@ -102,26 +116,38 @@ export function buildRateio({ consumo, valorConta, areaComum = 'proprietario' })
   };
 }
 
-// Sugestão do valor da conta a partir das despesas de Energia das kitnets.
-// A conta paga num mês normalmente cobra o consumo do mês anterior, então
-// para o consumo de YYYY-MM procura a despesa do mês seguinte.
+// Mês de consumo anotado na despesa ("Referencia 11/2025"), como YYYY-MM.
+function referencia(expense) {
+  const m = String(expense.notes || '').match(/refer[eê]ncia\s+(0[1-9]|1[0-2])\/(\d{4})/i);
+  return m ? `${m[2]}-${m[1]}` : null;
+}
+
+// Sugestão do valor da conta a partir das despesas pagas de Energia das kitnets.
+// Vale primeiro a referência anotada na despesa. Sem ela, a conta paga num mês
+// normalmente cobra o consumo do mês anterior. Com mais de uma candidata não
+// sugere nada: somar duas contas daria um valor errado.
 export function suggestBillFromExpenses(expenses = [], monthKey) {
   const [y, m] = String(monthKey).split('-').map(Number);
   const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
   const isEnergy = (e) => ['energia', 'luz'].includes(String(e.category || '').trim().toLowerCase());
-  const matches = expenses.filter((e) => e.active !== false
+  const pagas = expenses.filter((e) => e.active !== false
     && isEnergy(e)
     && String(e.segment || 'kitnets') === 'kitnets'
-    && String(e.date || '').startsWith(next));
-  if (!matches.length) return null;
-  return { mes: next, valor: round(matches.reduce((s, e) => s + Number(e.value || 0), 0), 2) };
+    && String(e.status || '').toLowerCase() === 'pago');
+  const daReferencia = pagas.filter((e) => referencia(e) === monthKey);
+  const matches = daReferencia.length
+    ? daReferencia
+    : pagas.filter((e) => !referencia(e) && String(e.date || '').startsWith(next));
+  if (matches.length !== 1) return null;
+  return { mes: String(matches[0].date || next).slice(0, 7), valor: round(matches[0].value || 0, 2) };
 }
 
-// Valor digitado na tela: aceita "175,04", "1.234,56" ou "175.04".
+// Valor digitado na tela: aceita "175,04", "1.234,56", "1.234", "175.04" e "R$ 175,04".
 export function parseValor(text) {
-  const t = String(text ?? '').trim();
+  const t = String(text ?? '').replace(/R\$/i, '').trim();
   if (!t) return NaN;
-  return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+  if (t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, '').replace(',', '.'));
+  return Number(t);
 }
 
 // Hora do dia em Brasília (UTC-3, sem horário de verão) e o dia, a partir de um instante.
@@ -131,7 +157,12 @@ const diaSP = (iso) => new Date(Date.parse(iso) - SP_OFFSET_MS).toISOString().sl
 
 // Horários de pico de cada kitnet: consumo médio em cada hora do dia, a partir
 // das meias horas gravadas (energy_halfhours). A média é por dia com medição.
-export function buildPeakHours({ devices = [], halfhours = [], kitnets = [] }) {
+// Dias com menos de `minMeiasPorDia` meias horas ficam de fora: puxariam a média para baixo.
+export function buildPeakHours({ devices = [], halfhours = [], kitnets = [], minMeiasPorDia = 1 }) {
+  const porDia = new Map();
+  const chave = (r) => `${r.device_id}|${diaSP(r.inicio)}`;
+  halfhours.forEach((r) => porDia.set(chave(r), (porDia.get(chave(r)) || 0) + 1));
+  const inteiras = halfhours.filter((r) => porDia.get(chave(r)) >= minMeiasPorDia);
   const kitnetName = new Map(kitnets.map((k) => [k.id, String(k.name || '').trim()]));
   const perfil = (rows) => {
     const somas = Array(24).fill(0);
@@ -154,11 +185,22 @@ export function buildPeakHours({ devices = [], halfhours = [], kitnets = [] }) {
     .map((d) => ({
       device_id: d.device_id,
       nome: (d.kitnet_id && kitnetName.get(d.kitnet_id)) || d.nome,
-      ...perfil(halfhours.filter((h) => h.device_id === d.device_id)),
+      ...perfil(inteiras.filter((h) => h.device_id === d.device_id)),
     }))
     .sort(byName);
   const ids = new Set(linhas.map((l) => l.device_id));
   // Todas as kitnets juntas: soma das kitnets em cada hora, média pelos dias medidos.
-  const todas = perfil(halfhours.filter((h) => ids.has(h.device_id)));
+  const todas = perfil(inteiras.filter((h) => ids.has(h.device_id)));
   return { kitnets: linhas, todas };
+}
+
+// Disjuntores sem a leitura de ontem. A gravação roda às 23:50, então o dia
+// anterior já deveria estar completo; se falta, a gravação falhou.
+export function missingYesterday({ devices = [], recent = [], now = Date.now() }) {
+  const ontem = diaSP(new Date(now - 24 * 3600e3).toISOString());
+  const lidos = new Set(recent.filter((r) => String(r.dia) === ontem && diaCompleto(r)).map((r) => r.device_id));
+  const nomes = devices
+    .filter((d) => d.ativo !== false && d.mede_consumo !== false && !lidos.has(d.device_id))
+    .map((d) => d.nome);
+  return { dia: ontem, nomes };
 }
