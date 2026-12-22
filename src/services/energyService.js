@@ -246,3 +246,58 @@ export function buildSituacao({ devices = [], recent = [], fortes = [], now = Da
     return [d.device_id, { status, media }];
   }));
 }
+
+// Bomba do poço artesiano, no disjuntor da área comum: puxa cerca de 600 W
+// ligada, contra uns 20 W do resto. Tempo e vezes são estimados pelo consumo.
+const BOMBA_W = 600;
+const BOMBA_LIGADA_W = 300; // acima disto, ao vivo, a bomba está ligada
+const BOMBA_MEIA_HORA_KWH = 0.05; // meia hora em que a bomba ligou
+export const bombaLigada = (potenciaW) => Number(potenciaW) >= BOMBA_LIGADA_W;
+
+const mediana = (valores) => {
+  const v = [...valores].sort((a, b) => a - b);
+  if (!v.length) return 0;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+// Vezes e minutos que a bomba ligou em cada dia medido por inteiro.
+// Meias horas seguidas contam como uma vez só, no dia em que começou.
+export function buildBomba({ halfhours = [], minMeiasPorDia = MIN_ENVIOS_DIA }) {
+  const meias = halfhours
+    .filter((h) => h.consumo_kwh !== null && Number.isFinite(Number(h.consumo_kwh)))
+    .map((h) => ({ ms: Date.parse(h.inicio), dia: diaSP(h.inicio), kwh: Number(h.consumo_kwh) }))
+    .sort((a, b) => a.ms - b.ms);
+  const base = mediana(meias.map((h) => h.kwh));
+  const porDia = new Map();
+  let anterior = null;
+  for (const h of meias) {
+    const d = porDia.get(h.dia) || { dia: h.dia, meias: 0, vezes: 0, kwh: 0, horarios: [] };
+    d.meias += 1;
+    // A folga de 0,01 kWh tira a variação normal das luzes.
+    if (h.kwh > base + 0.01) d.kwh += h.kwh - base;
+    const ligou = h.kwh >= BOMBA_MEIA_HORA_KWH;
+    const continua = anterior?.ligou && h.ms - anterior.ms === 30 * 60e3;
+    if (ligou && !continua) {
+      d.vezes += 1;
+      d.horarios.push(new Date(h.ms - SP_OFFSET_MS).toISOString().slice(11, 16));
+    }
+    porDia.set(h.dia, d);
+    anterior = { ms: h.ms, ligou };
+  }
+  const potenciaKw = BOMBA_W / 1000 - base * 2;
+  const dias = [...porDia.values()].filter((d) => d.meias >= minMeiasPorDia).map((d) => ({
+    dia: d.dia,
+    vezes: d.vezes,
+    minutos: Math.round((d.kwh / potenciaKw) * 60),
+    kwh: round(d.kwh, 3),
+    horarios: d.horarios,
+  }));
+
+  // Aviso: o último dia passou de 1 hora e de 2 vezes o normal dos dias em que ela ligou.
+  const ultimo = dias[dias.length - 1] || null;
+  const comBomba = dias.slice(0, -1).filter((d) => d.vezes > 0);
+  const normal = comBomba.length >= 5 ? Math.round(mediana(comBomba.map((d) => d.minutos))) : null;
+  const alerta = Boolean(ultimo && normal && ultimo.minutos >= 60 && ultimo.minutos > normal * 2);
+  return { dias, ultimo, normal, alerta };
+}

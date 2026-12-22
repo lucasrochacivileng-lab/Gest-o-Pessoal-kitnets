@@ -48,6 +48,14 @@ export const energyRepository = {
     'Não consegui ler os picos recentes.');
   },
 
+  // Meias horas dos últimos 14 dias de um disjuntor (no máximo 720 linhas).
+  async deviceHalfhours(deviceId) {
+    const desde = new Date(Date.now() - 15 * 86400e3).toISOString();
+    return check(await supabase.from('energy_halfhours').select('inicio, consumo_kwh')
+      .eq('device_id', deviceId).gte('inicio', desde).order('inicio'),
+    'Não consegui ler o consumo da bomba.');
+  },
+
   // Consumo por meia hora do mês (horário de Brasília), em páginas de 1000 linhas.
   async halfhours(monthKey) {
     const desde = `${monthKey}-01T00:00:00-03:00`;
