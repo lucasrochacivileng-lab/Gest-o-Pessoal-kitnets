@@ -31,5 +31,8 @@ jobs:
       - name: Run tests
         run: pnpm test
 
+      - name: Run Edge Function tests
+        run: pnpm run test:functions
+
       - name: Build production bundle
         run: pnpm build
