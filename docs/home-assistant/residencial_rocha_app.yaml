@@ -1,0 +1,225 @@
+# Envio de dados do Home Assistant para o app Residencial Rocha (Supabase).
+# Só envia: não abre porta nem dá acesso de fora ao Home Assistant, e não
+# recebe comando nenhum. A chave fica no secrets.yaml (residencial_rocha_app_key).
+# Feito em 27/12/2026.
+
+# Guardam se há alerta aberto, para só registrar "voltou ao normal" depois de um alerta.
+input_boolean:
+  rr_alerta_cpu_aberto:
+    name: Alerta de CPU quente aberto
+    icon: mdi:thermometer-alert
+  rr_alerta_tensao_aberto:
+    name: Alerta de tensão aberto
+    icon: mdi:flash-alert
+
+rest_command:
+  residencial_rocha_app:
+    url: https://ngtazecajkiescyxlqou.supabase.co/functions/v1/home-assistant
+    method: POST
+    headers:
+      x-ha-key: !secret residencial_rocha_app_key
+    content_type: application/json
+    timeout: 20
+    payload: "{{ dados | tojson }}"
+
+automation:
+  - id: rr_app_envio_5min
+    alias: App Residencial Rocha - enviar solar e rede
+    description: A cada 5 minutos manda geração solar, consumo dos disjuntores e rede para o app.
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    actions:
+      - action: rest_command.residencial_rocha_app
+        continue_on_error: true
+        data:
+          dados:
+            tipo: amostra
+            lido_em: "{{ now().isoformat() }}"
+            solar_w: "{{ states('sensor.saj_pv_system_pv_power') }}"
+            consumo_w: >-
+              {{ states.sensor
+                 | selectattr('entity_id', 'match', 'sensor\.(kitnet_\d\d|condominio_geral)_potencia$')
+                 | map(attribute='state') | map('float', 0) | sum | round(1) }}
+            rede_importada_w: "{{ states('sensor.rede_importada_potencia') }}"
+            rede_exportada_w: "{{ states('sensor.rede_exportada_potencia') }}"
+            solar_total_kwh: "{{ states('sensor.saj_pv_system_total_pv_energy') }}"
+            rede_importada_kwh: "{{ states('sensor.rede_importada_energia') }}"
+            rede_exportada_kwh: "{{ states('sensor.rede_exportada_energia') }}"
+            cpu_temp_c: "{{ states('sensor.system_monitor_temperatura_do_processador') }}"
+
+  - id: rr_app_alerta_cpu
+    alias: App Residencial Rocha - alerta de CPU quente
+    description: >-
+      Registra no app quando a CPU do servidor passa de 80 °C por 2 minutos e quando
+      volta abaixo de 75 °C. O aviso no celular continua na automação "Alerta de
+      temperatura do servidor".
+    mode: queued
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.system_monitor_temperatura_do_processador
+        above: 80
+        for:
+          minutes: 2
+        id: disparou
+      - trigger: numeric_state
+        entity_id: sensor.system_monitor_temperatura_do_processador
+        below: 75
+        for:
+          minutes: 5
+        id: normalizou
+    conditions:
+      # Só registra a volta ao normal depois de um alerta.
+      - condition: template
+        value_template: "{{ trigger.id == 'disparou' or is_state('input_boolean.rr_alerta_cpu_aberto', 'on') }}"
+    actions:
+      - action: "input_boolean.turn_{{ 'on' if trigger.id == 'disparou' else 'off' }}"
+        target:
+          entity_id: input_boolean.rr_alerta_cpu_aberto
+      - action: rest_command.residencial_rocha_app
+        continue_on_error: true
+        data:
+          dados:
+            tipo: alerta
+            alerta: cpu_quente
+            estado: "{{ trigger.id }}"
+            ocorrido_em: "{{ now().isoformat() }}"
+            entidade: sensor.system_monitor_temperatura_do_processador
+            nome: Servidor (notebook)
+            valor: "{{ states('sensor.system_monitor_temperatura_do_processador') }}"
+            unidade: "°C"
+            mensagem: >-
+              {% if trigger.id == 'disparou' %}CPU do servidor em {{ states('sensor.system_monitor_temperatura_do_processador') }} °C.{% else %}CPU do servidor voltou para {{ states('sensor.system_monitor_temperatura_do_processador') }} °C.{% endif %}
+
+  - id: rr_app_alerta_disjuntor
+    alias: App Residencial Rocha - disjuntor indisponível
+    description: >-
+      Avisa no celular e registra no app quando um disjuntor fica 5 minutos sem
+      comunicação (indisponível), e quando volta.
+    mode: queued
+    max: 30
+    triggers:
+      - trigger: state
+        entity_id: &disjuntores
+          - switch.kitnet_01_interruptor
+          - switch.kitnet_02_interruptor
+          - switch.kitnet_03_interruptor
+          - switch.kitnet_04_interruptor
+          - switch.kitnet_05_interruptor
+          - switch.kitnet_06_interruptor
+          - switch.kitnet_07_interruptor
+          - switch.kitnet_08_interruptor
+          - switch.kitnet_09_interruptor
+          - switch.kitnet_10_interruptor
+          - switch.condominio_geral_interruptor
+        to: unavailable
+        for:
+          minutes: 5
+        id: disparou
+      - trigger: state
+        entity_id: *disjuntores
+        from: unavailable
+        for:
+          minutes: 1
+        id: normalizou
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.id == 'disparou'
+             or (trigger.to_state.state not in ['unavailable', 'unknown']
+                 and (as_timestamp(trigger.to_state.last_changed) - as_timestamp(trigger.from_state.last_changed)) >= 300) }}
+    variables:
+      nome: "{{ trigger.to_state.name | replace(' Interruptor', '') }}"
+    actions:
+      - action: rest_command.residencial_rocha_app
+        continue_on_error: true
+        data:
+          dados:
+            tipo: alerta
+            alerta: disjuntor_indisponivel
+            estado: "{{ trigger.id }}"
+            ocorrido_em: "{{ now().isoformat() }}"
+            entidade: "{{ trigger.entity_id }}"
+            nome: "{{ nome }}"
+            mensagem: >-
+              {% if trigger.id == 'disparou' %}{{ nome }} está sem comunicação há 5 minutos.{% else %}{{ nome }} voltou a comunicar.{% endif %}
+      - action: notify.mobile_app_home_kitnets
+        continue_on_error: true
+        data:
+          title: "{% if trigger.id == 'disparou' %}Disjuntor sem comunicação{% else %}Disjuntor voltou{% endif %}"
+          message: >-
+            {% if trigger.id == 'disparou' %}{{ nome }} está sem comunicação há 5 minutos.{% else %}{{ nome }} voltou a comunicar.{% endif %}
+
+  - id: rr_app_alerta_tensao
+    alias: App Residencial Rocha - tensão fora de 200 a 240 V
+    description: >-
+      Avisa no celular e registra no app quando a tensão de algum disjuntor fica
+      abaixo de 200 V ou acima de 240 V por 2 minutos, e quando volta ao normal.
+      Um aviso só para todas as unidades, porque elas estão na mesma entrada.
+    mode: queued
+    triggers:
+      - trigger: template
+        value_template: >-
+          {% set v = states.sensor
+             | selectattr('entity_id', 'match', 'sensor\.(kitnet_\d\d|condominio_geral)_tensao$')
+             | map(attribute='state') | reject('in', ['unavailable', 'unknown', ''])
+             | map('float', 0) | select('gt', 0) | list %}
+          {{ v | count > 0 and (v | min < 200 or v | max > 240) }}
+        for:
+          minutes: 2
+        id: disparou
+      - trigger: template
+        value_template: >-
+          {% set v = states.sensor
+             | selectattr('entity_id', 'match', 'sensor\.(kitnet_\d\d|condominio_geral)_tensao$')
+             | map(attribute='state') | reject('in', ['unavailable', 'unknown', ''])
+             | map('float', 0) | select('gt', 0) | list %}
+          {{ v | count > 0 and v | min >= 200 and v | max <= 240 }}
+        for:
+          minutes: 5
+        id: normalizou
+    conditions:
+      # Só registra a volta ao normal depois de um alerta.
+      - condition: template
+        value_template: "{{ trigger.id == 'disparou' or is_state('input_boolean.rr_alerta_tensao_aberto', 'on') }}"
+    variables:
+      fora: >-
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.sensor
+             | selectattr('entity_id', 'match', 'sensor\.(kitnet_\d\d|condominio_geral)_tensao$') %}
+          {% set t = s.state | float(0) %}
+          {% if t > 0 and (t < 200 or t > 240) %}
+            {% set ns.l = ns.l + [s.name | replace(' Tensão', '') ~ ' ' ~ (t | round(0) | int) ~ ' V'] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l | join(', ') }}
+      extremo: >-
+        {% set v = states.sensor
+           | selectattr('entity_id', 'match', 'sensor\.(kitnet_\d\d|condominio_geral)_tensao$')
+           | map(attribute='state') | reject('in', ['unavailable', 'unknown', ''])
+           | map('float', 0) | select('gt', 0) | list %}
+        {% if v | count == 0 %}none{% elif (220 - v | min) >= (v | max - 220) %}{{ v | min }}{% else %}{{ v | max }}{% endif %}
+    actions:
+      - action: "input_boolean.turn_{{ 'on' if trigger.id == 'disparou' else 'off' }}"
+        target:
+          entity_id: input_boolean.rr_alerta_tensao_aberto
+      - action: rest_command.residencial_rocha_app
+        continue_on_error: true
+        data:
+          dados:
+            tipo: alerta
+            alerta: tensao_fora
+            estado: "{{ trigger.id }}"
+            ocorrido_em: "{{ now().isoformat() }}"
+            nome: Entrada de energia
+            valor: "{{ extremo }}"
+            unidade: V
+            mensagem: >-
+              {% if trigger.id == 'disparou' %}Tensão fora de 200 a 240 V: {{ fora }}.{% else %}Tensão de volta entre 200 e 240 V em todas as unidades.{% endif %}
+      - action: notify.mobile_app_home_kitnets
+        continue_on_error: true
+        data:
+          title: "{% if trigger.id == 'disparou' %}Tensão fora do normal{% else %}Tensão normal{% endif %}"
+          message: >-
+            {% if trigger.id == 'disparou' %}Fora de 200 a 240 V: {{ fora }}.{% else %}Tensão de volta entre 200 e 240 V em todas as unidades.{% endif %}

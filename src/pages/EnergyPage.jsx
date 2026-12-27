@@ -6,6 +6,8 @@ import { DailyChart } from '../components/energy/DailyChart.jsx';
 import { MonthlyChart } from '../components/energy/MonthlyChart.jsx';
 import { PumpCard } from '../components/energy/PumpCard.jsx';
 import { LiveNow } from '../components/energy/LiveNow.jsx';
+import { SolarRede } from '../components/energy/SolarRede.jsx';
+import { HaAlertas } from '../components/energy/HaAlertas.jsx';
 import { MonthChips } from '../components/ui/MonthChips.jsx';
 import { useReportFilters } from '../hooks/useReportFilters.js';
 import { repository } from '../repository/index.js';
@@ -15,12 +17,14 @@ import {
   buildBomba, buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao, buildYearHistory,
   MIN_ENVIOS_DIA, missingYesterday, parseValor, PICO_FORTE_KWH, suggestBillFromExpenses,
 } from '../services/energyService.js';
+import { buildAgora, buildAlertas, buildCurvaHoje, buildMes } from '../services/homeAssistantService.js';
 
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
 const MONTH_NAMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const AO_VIVO_MS = 30000; // a cada 30 s: 3 chamadas à Tuya por leitura
 const AO_VIVO_LIMITE_MS = 10 * 60000; // pausa depois de 10 min para poupar a cota da Tuya
+const HA_MS = 60000; // o Home Assistant grava a cada 5 min; conferir a cada minuto basta
 const faixa = (hora) => `${hora}h às ${(hora + 1) % 24}h`;
 
 // Barras das 24 horas do dia; a hora de pico fica destacada.
@@ -67,6 +71,9 @@ export default function EnergyPage() {
   const [agora, setAgora] = useState(null);
   const [unidade, setUnidade] = useState('');
   const [unidadeMes, setUnidadeMes] = useState('');
+  const [ha, setHa] = useState(null);
+  const [haDias, setHaDias] = useState([]);
+  const [marcando, setMarcando] = useState(false);
   const request = useRef(0);
   const aoVivoDesde = useRef(Date.now());
 
@@ -199,6 +206,48 @@ export default function EnergyPage() {
     return () => clearInterval(timer);
   }, [allowed, aoVivo, readNow]);
 
+  // Solar, rede e alertas do Home Assistant. Sem as tabelas, o resto da tela segue igual.
+  const loadHa = useCallback(async () => {
+    try {
+      const [ultima, hoje, alertas] = await Promise.all([
+        energyRepository.haUltima(),
+        energyRepository.haHoje(),
+        energyRepository.haAlertas(),
+      ]);
+      setHa({ agora: buildAgora(ultima), curva: buildCurvaHoje(hoje), alertas: buildAlertas(alertas) });
+    } catch {
+      setHa(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return undefined;
+    loadHa();
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') loadHa(); }, HA_MS);
+    return () => clearInterval(timer);
+  }, [allowed, loadHa]);
+
+  useEffect(() => {
+    if (!allowed) return undefined;
+    let ativo = true;
+    energyRepository.haDias(month).then((d) => { if (ativo) setHaDias(d); }).catch(() => { if (ativo) setHaDias([]); });
+    return () => { ativo = false; };
+  }, [allowed, month]);
+
+  const haMes = useMemo(() => buildMes(haDias, month), [haDias, month]);
+
+  const marcarVistos = async (ids) => {
+    setMarcando(true);
+    try {
+      await energyRepository.haMarcarVistos(ids);
+      await loadHa();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setMarcando(false);
+    }
+  };
+
   if (allowed === null) return <StatePanel type="loading" title="Carregando energia..." />;
   if (!allowed) {
     return (
@@ -229,8 +278,11 @@ export default function EnergyPage() {
         </p>
       ) : null}
 
+      {ha ? <HaAlertas alertas={ha.alertas} onMarcarVistos={marcarVistos} marcando={marcando} /> : null}
       {agora ? <LiveNow unidades={agora.unidades} situacao={agora.situacao} live={live} aoVivo={aoVivo} /> : null}
       {agora?.bomba ? <PumpCard bomba={agora.bomba} /> : null}
+
+      {ha ? <SolarRede agora={ha.agora} curva={ha.curva} mes={haMes} mesLabel={monthLabel(month)} /> : null}
 
       <MonthChips value={month} onChange={setMonth} />
 
