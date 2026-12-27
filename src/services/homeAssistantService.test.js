@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAgora, buildAlertas, buildCurvaHoje, buildMes } from './homeAssistantService.js';
+import { buildAgora, buildAlertas, buildCurvaHoje, buildMes, buildSolarDiario, buildSolarMensal } from './homeAssistantService.js';
 
 const agora = Date.parse('2026-12-27T19:45:00Z');
 
@@ -55,5 +55,52 @@ describe('homeAssistantService', () => {
     expect(r.abertos.map((a) => a.id)).toEqual([3]);
     expect(r.recentes.map((a) => a.id)).toEqual([3, 2, 1]);
     expect(r.naoVistos).toEqual([3, 1]);
+  });
+
+  it('trata mês só com histórico Elekeeper sem inventar rede nem autoconsumo', () => {
+    const m = buildMes([
+      { dia: '2026-11-01', solar_kwh: 94.54, rede_exportada_kwh: null, rede_importada_kwh: null, origem: 'elekeeper', estimado: false },
+      { dia: '2026-11-02', solar_kwh: 111.75, rede_exportada_kwh: null, rede_importada_kwh: null, origem: 'elekeeper', estimado: false },
+    ], '2026-11');
+    expect(m.dias).toBe(2);
+    expect(m.dias_rede).toBe(0);
+    expect(m.tem_historico).toBe(true);
+    expect(m.solar_kwh).toBeCloseTo(206.29, 2);
+    expect(m.rede_exportada_kwh).toBe(null);
+    expect(m.rede_importada_kwh).toBe(null);
+    expect(m.autoconsumo_pct).toBe(null);
+  });
+
+  it('trata mês de transição (Elekeeper + Home Assistant) sem distorcer autoconsumo', () => {
+    const m = buildMes([
+      { dia: '2026-12-26', solar_kwh: 103.98, rede_exportada_kwh: null, rede_importada_kwh: null, origem: 'elekeeper', estimado: false },
+      { dia: '2026-12-27', solar_kwh: 108.48, rede_exportada_kwh: 4.5, rede_importada_kwh: 0, origem: 'misto', estimado: false },
+    ], '2026-12');
+    expect(m.dias).toBe(2);
+    expect(m.dias_rede).toBe(1);
+    expect(m.primeiro_rede).toBe('2026-12-27');
+    expect(m.solar_kwh).toBeCloseTo(212.46, 2);
+    expect(m.rede_exportada_kwh).toBe(4.5);
+    expect(m.autoconsumo_pct).toBe(null);
+  });
+
+  it('agrupa geração solar por mês e por dia ordenados', () => {
+    const dias = [
+      { dia: '2026-07-06', solar_kwh: 56.908, origem: 'elekeeper', estimado: true },
+      { dia: '2026-07-01', solar_kwh: 55.88, origem: 'elekeeper', estimado: false },
+      { dia: '2026-06-30', solar_kwh: 60.58, origem: 'elekeeper', estimado: false },
+      { dia: '2025-12-31', solar_kwh: 99, origem: 'elekeeper', estimado: false },
+    ];
+    const mensal = buildSolarMensal(dias, '2026');
+    expect(mensal.meses.map((m) => m.mes)).toEqual(['2026-06', '2026-07']);
+    expect(mensal.meses[0].solar_kwh).toBeCloseTo(60.58, 2);
+    expect(mensal.meses[0].estimado).toBe(false);
+    expect(mensal.meses[1].solar_kwh).toBeCloseTo(112.788, 3);
+    expect(mensal.meses[1].estimado).toBe(true);
+    expect(mensal.total_kwh).toBeCloseTo(173.368, 3);
+
+    const diario = buildSolarDiario(dias, '2026-07');
+    expect(diario.map((d) => d.dia)).toEqual(['2026-07-01', '2026-07-06']);
+    expect(diario[1].estimado).toBe(true);
   });
 });

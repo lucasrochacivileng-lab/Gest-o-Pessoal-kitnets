@@ -134,9 +134,16 @@ export const energyRepository = {
 
   async haDias(monthKey) {
     return check(await supabase.from('ha_daily')
-      .select('dia, solar_kwh, rede_importada_kwh, rede_exportada_kwh, solar_pico_w, amostras')
+      .select('dia, solar_kwh, rede_importada_kwh, rede_exportada_kwh, solar_pico_w, amostras, origem, estimado')
       .gte('dia', `${monthKey}-01`).lt('dia', nextMonth(monthKey)).order('dia'),
     'Não consegui ler o solar do mês.');
+  },
+
+  async haDiasAno(year) {
+    return check(await supabase.from('ha_daily')
+      .select('dia, solar_kwh, rede_importada_kwh, rede_exportada_kwh, solar_pico_w, amostras, origem, estimado')
+      .gte('dia', `${year}-01-01`).lte('dia', `${year}-12-31`).order('dia'),
+    'Não consegui ler o histórico solar do ano.');
   },
 
   // Alertas dos últimos 30 dias.
