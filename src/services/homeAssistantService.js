@@ -92,6 +92,34 @@ export function buildSolarDiario(dias = [], monthKey) {
     }));
 }
 
+// Compara geração solar mês a mês com o consumo total medido (kitnets + área comum).
+// Só inclui o consumo de um mês quando pelo menos metade das kitnets tem leitura.
+export function buildSolarVsConsumo(solarMensal, historico) {
+  const solarPorMes = new Map((solarMensal?.meses || []).map((m) => [m.mes, m.solar_kwh]));
+  const consumoPorMes = new Map();
+  if (historico?.meses?.length && historico?.linhas?.length) {
+    const kitnets = historico.linhas.filter((l) => l.tipo === 'kitnet');
+    const minimo = Math.ceil(kitnets.length / 2);
+    historico.meses.forEach((mes, i) => {
+      const kitnetsComDado = kitnets.filter((l) => l.valores[i]).length;
+      if (kitnetsComDado < minimo) return;
+      const total = historico.linhas.reduce((s, l) => s + (n(l.valores[i]?.kwh) || 0), 0);
+      consumoPorMes.set(mes, total);
+    });
+  }
+  const meses = [...new Set([...solarPorMes.keys(), ...consumoPorMes.keys()])].sort();
+  return meses.map((mes) => {
+    const solar_kwh = solarPorMes.has(mes) ? solarPorMes.get(mes) : null;
+    const consumo_kwh = consumoPorMes.has(mes) ? consumoPorMes.get(mes) : null;
+    return {
+      mes,
+      solar_kwh,
+      consumo_kwh,
+      saldo_kwh: solar_kwh !== null && consumo_kwh !== null ? solar_kwh - consumo_kwh : null,
+    };
+  });
+}
+
 // Curva de hoje (potência a cada 5 min) para o gráfico.
 export function buildCurvaHoje(amostras = []) {
   return [...amostras]
