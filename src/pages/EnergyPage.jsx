@@ -17,7 +17,7 @@ import {
   buildBomba, buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao, buildYearHistory,
   MIN_ENVIOS_DIA, missingYesterday, parseValor, PICO_FORTE_KWH, suggestBillFromExpenses,
 } from '../services/energyService.js';
-import { buildAgora, buildAlertas, buildCurvaHoje, buildMes } from '../services/homeAssistantService.js';
+import { buildAgora, buildAlertas, buildCurvaHoje, buildMes, buildSolarDiario, buildSolarMensal } from '../services/homeAssistantService.js';
 
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
@@ -227,14 +227,17 @@ export default function EnergyPage() {
     return () => clearInterval(timer);
   }, [allowed, loadHa]);
 
+  const anoSelecionado = month.slice(0, 4);
   useEffect(() => {
     if (!allowed) return undefined;
     let ativo = true;
-    energyRepository.haDias(month).then((d) => { if (ativo) setHaDias(d); }).catch(() => { if (ativo) setHaDias([]); });
+    energyRepository.haDiasAno(anoSelecionado).then((d) => { if (ativo) setHaDias(d); }).catch(() => { if (ativo) setHaDias([]); });
     return () => { ativo = false; };
-  }, [allowed, month]);
+  }, [allowed, anoSelecionado]);
 
   const haMes = useMemo(() => buildMes(haDias, month), [haDias, month]);
+  const haSolarDiario = useMemo(() => buildSolarDiario(haDias, month), [haDias, month]);
+  const haSolarMensal = useMemo(() => buildSolarMensal(haDias, anoSelecionado), [haDias, anoSelecionado]);
 
   const marcarVistos = async (ids) => {
     setMarcando(true);
@@ -282,7 +285,18 @@ export default function EnergyPage() {
       {agora ? <LiveNow unidades={agora.unidades} situacao={agora.situacao} live={live} aoVivo={aoVivo} /> : null}
       {agora?.bomba ? <PumpCard bomba={agora.bomba} /> : null}
 
-      {ha ? <SolarRede agora={ha.agora} curva={ha.curva} mes={haMes} mesLabel={monthLabel(month)} /> : null}
+      {ha ? (
+        <SolarRede
+          agora={ha.agora}
+          curva={ha.curva}
+          mes={haMes}
+          mesLabel={monthLabel(month)}
+          monthKey={month}
+          solarDiario={haSolarDiario}
+          solarMensal={haSolarMensal}
+          onMes={setMonth}
+        />
+      ) : null}
 
       <MonthChips value={month} onChange={setMonth} />
 

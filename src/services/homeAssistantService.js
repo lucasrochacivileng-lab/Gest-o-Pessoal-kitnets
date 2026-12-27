@@ -30,21 +30,66 @@ export function buildAgora(ultima, now = Date.now()) {
 }
 
 // Totais do mês a partir de ha_daily (uma linha por dia, horário de Brasília).
+// Dias vindos só do histórico (Elekeeper) não têm rede medida (valores nulos).
 export function buildMes(dias = [], monthKey) {
   const doMes = dias.filter((d) => String(d.dia).startsWith(monthKey));
   if (!doMes.length) return null;
   const solar = soma(doMes, 'solar_kwh');
-  const exportada = soma(doMes, 'rede_exportada_kwh');
-  const importada = soma(doMes, 'rede_importada_kwh');
+  const comRede = doMes.filter((d) => n(d.rede_exportada_kwh) !== null || n(d.rede_importada_kwh) !== null);
+  const temRede = comRede.length > 0;
+  const redeCompleta = comRede.length === doMes.length && doMes.every((d) => d.origem !== 'misto');
+  const exportada = temRede ? soma(comRede, 'rede_exportada_kwh') : null;
+  const importada = temRede ? soma(comRede, 'rede_importada_kwh') : null;
   return {
     dias: doMes.length,
     primeiro: doMes.map((d) => String(d.dia)).sort()[0],
+    dias_rede: comRede.length,
+    primeiro_rede: temRede ? comRede.map((d) => String(d.dia)).sort()[0] : null,
+    tem_historico: doMes.some((d) => d.origem === 'elekeeper' || d.origem === 'misto'),
+    tem_estimado: doMes.some((d) => Boolean(d.estimado)),
     solar_kwh: solar,
     rede_exportada_kwh: exportada,
     rede_importada_kwh: importada,
-    // Do que o solar gerou, quanto foi usado nas próprias kitnets.
-    autoconsumo_pct: solar > 0 ? Math.round(Math.min(Math.max((solar - exportada) / solar, 0), 1) * 100) : null,
+    // Só calcula autoconsumo quando o mês inteiro tem geração e rede medidas juntas.
+    autoconsumo_pct: redeCompleta && solar > 0
+      ? Math.round(Math.min(Math.max((solar - exportada) / solar, 0), 1) * 100)
+      : null,
   };
+}
+
+// Geração solar mês a mês no ano a partir de ha_daily.
+export function buildSolarMensal(dias = [], year) {
+  const prefixo = `${year}-`;
+  const porMes = new Map();
+  for (const d of dias) {
+    const dia = String(d.dia || '');
+    if (!dia.startsWith(prefixo)) continue;
+    const mes = dia.slice(0, 7);
+    const atual = porMes.get(mes) || { mes, solar_kwh: 0, dias: 0, estimado: false };
+    atual.solar_kwh += n(d.solar_kwh) || 0;
+    atual.dias += 1;
+    if (d.estimado) atual.estimado = true;
+    porMes.set(mes, atual);
+  }
+  const meses = [...porMes.values()].sort((a, b) => a.mes.localeCompare(b.mes));
+  return {
+    ano: String(year),
+    meses,
+    total_kwh: meses.reduce((s, m) => s + m.solar_kwh, 0),
+  };
+}
+
+// Geração solar dia a dia no mês selecionado.
+export function buildSolarDiario(dias = [], monthKey) {
+  return dias
+    .filter((d) => String(d.dia).startsWith(monthKey))
+    .sort((a, b) => String(a.dia).localeCompare(String(b.dia)))
+    .map((d) => ({
+      dia: String(d.dia),
+      solar_kwh: n(d.solar_kwh) || 0,
+      estimado: Boolean(d.estimado),
+      origem: d.origem || 'home_assistant',
+    }));
 }
 
 // Curva de hoje (potência a cada 5 min) para o gráfico.
