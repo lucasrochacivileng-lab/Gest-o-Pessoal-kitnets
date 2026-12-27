@@ -1,5 +1,6 @@
 // Acesso aos dados de energia no Supabase. As tabelas são só do administrador
 // (RLS); a leitura ao vivo passa pela função tuya-energy, que também confere o perfil.
+// Os dados do Home Assistant chegam pela função home-assistant e ficam em ha_*.
 import { supabase, isSupabaseEnabled } from './supabaseClient.js';
 
 const nextMonth = (monthKey) => {
@@ -113,6 +114,44 @@ export const energyRepository = {
   async updateDevice(device_id, patch) {
     return check(await supabase.from('energy_devices').update(patch).eq('device_id', device_id).select().single(),
       'Não consegui salvar o disjuntor.');
+  },
+
+  // Dados do Home Assistant (solar, rede e alertas), gravados pela função home-assistant.
+  async haUltima() {
+    return check(await supabase.from('ha_samples')
+      .select('lido_em, solar_w, consumo_w, rede_importada_w, rede_exportada_w, cpu_temp_c')
+      .order('lido_em', { ascending: false }).limit(1).maybeSingle(),
+    'Não consegui ler os dados do Home Assistant.');
+  },
+
+  // Amostras de hoje (horário de Brasília), no máximo 288.
+  async haHoje() {
+    const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+    return check(await supabase.from('ha_samples').select('lido_em, solar_w, consumo_w')
+      .gte('lido_em', `${hoje}T00:00:00-03:00`).order('lido_em').limit(400),
+    'Não consegui ler a curva de hoje.');
+  },
+
+  async haDias(monthKey) {
+    return check(await supabase.from('ha_daily')
+      .select('dia, solar_kwh, rede_importada_kwh, rede_exportada_kwh, solar_pico_w, amostras')
+      .gte('dia', `${monthKey}-01`).lt('dia', nextMonth(monthKey)).order('dia'),
+    'Não consegui ler o solar do mês.');
+  },
+
+  // Alertas dos últimos 30 dias.
+  async haAlertas() {
+    const desde = new Date(Date.now() - 30 * 86400e3).toISOString();
+    return check(await supabase.from('ha_alerts')
+      .select('id, ocorrido_em, tipo, estado, entidade, nome, valor, unidade, mensagem, visto_em')
+      .gte('ocorrido_em', desde).order('ocorrido_em', { ascending: false }).limit(100),
+    'Não consegui ler os alertas.');
+  },
+
+  async haMarcarVistos(ids) {
+    if (!ids.length) return [];
+    return check(await supabase.from('ha_alerts').update({ visto_em: new Date().toISOString() }).in('id', ids).select('id'),
+      'Não consegui marcar os alertas como vistos.');
   },
 
   // Leitura ao vivo dos disjuntores (só leitura, nada é enviado a eles).
