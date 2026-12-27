@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildAgora, buildAlertas, buildCurvaHoje, buildMes, buildSolarDiario, buildSolarMensal } from './homeAssistantService.js';
+import {
+  buildAgora, buildAlertas, buildCurvaHoje, buildMes, buildSolarDiario, buildSolarMensal, buildSolarVsConsumo,
+} from './homeAssistantService.js';
 
 const agora = Date.parse('2026-12-27T19:45:00Z');
 
@@ -102,5 +104,29 @@ describe('homeAssistantService', () => {
     const diario = buildSolarDiario(dias, '2026-07');
     expect(diario.map((d) => d.dia)).toEqual(['2026-07-01', '2026-07-06']);
     expect(diario[1].estimado).toBe(true);
+  });
+
+  it('compara geração solar e consumo mensal e ignora mês com poucas kitnets medidas', () => {
+    const solarMensal = {
+      ano: '2026',
+      meses: [
+        { mes: '2026-05', solar_kwh: 1000, dias: 19, estimado: false },
+        { mes: '2026-06', solar_kwh: 1500, dias: 30, estimado: false },
+      ],
+    };
+    const historico = {
+      meses: ['2026-05', '2026-06'],
+      linhas: [
+        { device_id: 'k1', tipo: 'kitnet', valores: [{ kwh: 100 }, { kwh: 200 }] },
+        { device_id: 'k2', tipo: 'kitnet', valores: [null, { kwh: 300 }] },
+        { device_id: 'k3', tipo: 'kitnet', valores: [null, { kwh: 250 }] },
+        { device_id: 'c1', tipo: 'area_comum', valores: [null, { kwh: 50 }] },
+      ],
+    };
+    const cmp = buildSolarVsConsumo(solarMensal, historico);
+    expect(cmp).toEqual([
+      { mes: '2026-05', solar_kwh: 1000, consumo_kwh: null, saldo_kwh: null },
+      { mes: '2026-06', solar_kwh: 1500, consumo_kwh: 800, saldo_kwh: 700 },
+    ]);
   });
 });

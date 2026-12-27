@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { BarChart3, Receipt, RefreshCw, Sun, Zap } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import StatePanel from '../components/ui/StatePanel.jsx';
 import { DailyChart } from '../components/energy/DailyChart.jsx';
 import { MonthlyChart } from '../components/energy/MonthlyChart.jsx';
 import { PumpCard } from '../components/energy/PumpCard.jsx';
 import { LiveNow } from '../components/energy/LiveNow.jsx';
-import { SolarRede } from '../components/energy/SolarRede.jsx';
-import { HaAlertas } from '../components/energy/HaAlertas.jsx';
+import { SolarAgoraCard, SolarHistorico, SolarHojeChart } from '../components/energy/SolarRede.jsx';
+import { HaAlertas, HaAlertasBanner } from '../components/energy/HaAlertas.jsx';
 import { MonthChips } from '../components/ui/MonthChips.jsx';
 import { useReportFilters } from '../hooks/useReportFilters.js';
 import { repository } from '../repository/index.js';
@@ -17,7 +18,9 @@ import {
   buildBomba, buildDailySeries, buildMonthlyConsumption, buildPeakHours, buildRateio, buildSituacao, buildYearHistory,
   MIN_ENVIOS_DIA, missingYesterday, parseValor, PICO_FORTE_KWH, suggestBillFromExpenses,
 } from '../services/energyService.js';
-import { buildAgora, buildAlertas, buildCurvaHoje, buildMes, buildSolarDiario, buildSolarMensal } from '../services/homeAssistantService.js';
+import {
+  buildAgora, buildAlertas, buildCurvaHoje, buildMes, buildSolarDiario, buildSolarMensal, buildSolarVsConsumo,
+} from '../services/homeAssistantService.js';
 
 const money = (value) => financialService.formatCurrency(value);
 const kwh = (value) => `${Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kWh`;
@@ -26,6 +29,14 @@ const AO_VIVO_MS = 30000; // a cada 30 s: 3 chamadas à Tuya por leitura
 const AO_VIVO_LIMITE_MS = 10 * 60000; // pausa depois de 10 min para poupar a cota da Tuya
 const HA_MS = 60000; // o Home Assistant grava a cada 5 min; conferir a cada minuto basta
 const faixa = (hora) => `${hora}h às ${(hora + 1) % 24}h`;
+
+const ENERGY_TABS = [
+  { id: 'agora', label: 'Agora', icon: Zap },
+  { id: 'rateio', label: 'Rateio', icon: Receipt },
+  { id: 'solar', label: 'Solar', icon: Sun },
+  { id: 'historico', label: 'Histórico', icon: BarChart3 },
+];
+const TAB_IDS = new Set(ENERGY_TABS.map((t) => t.id));
 
 // Barras das 24 horas do dia; a hora de pico fica destacada.
 function PeakBars({ horas, pico, alto = 'h-16', legenda = false }) {
@@ -58,6 +69,22 @@ const monthLabel = (key) => {
 
 export default function EnergyPage() {
   const { month, setMonth } = useReportFilters();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTabState] = useState(() => {
+    const initial = searchParams.get('tab');
+    return TAB_IDS.has(initial) ? initial : 'agora';
+  });
+  const setActiveTab = useCallback((nextTab) => {
+    if (!TAB_IDS.has(nextTab)) return;
+    setActiveTabState(nextTab);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (nextTab === 'agora') next.delete('tab');
+      else next.set('tab', nextTab);
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   const [allowed, setAllowed] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -192,19 +219,20 @@ export default function EnergyPage() {
   const ligarAoVivo = () => {
     aoVivoDesde.current = Date.now();
     setAoVivo(true);
+    setActiveTab('agora');
     readNow();
   };
 
-  // Atualiza o quadro "Agora" sozinho enquanto a tela está aberta e visível.
+  // Atualiza o quadro "Agora" sozinho enquanto a aba Agora está aberta e visível.
   useEffect(() => {
-    if (!allowed || !aoVivo) return undefined;
+    if (!allowed || !aoVivo || activeTab !== 'agora') return undefined;
     if (!live) readNow();
     const timer = setInterval(() => {
       if (Date.now() - aoVivoDesde.current > AO_VIVO_LIMITE_MS) { setAoVivo(false); return; }
       if (document.visibilityState === 'visible') readNow();
     }, AO_VIVO_MS);
     return () => clearInterval(timer);
-  }, [allowed, aoVivo, readNow]);
+  }, [allowed, aoVivo, activeTab, readNow]);
 
   // Solar, rede e alertas do Home Assistant. Sem as tabelas, o resto da tela segue igual.
   const loadHa = useCallback(async () => {
@@ -238,6 +266,7 @@ export default function EnergyPage() {
   const haMes = useMemo(() => buildMes(haDias, month), [haDias, month]);
   const haSolarDiario = useMemo(() => buildSolarDiario(haDias, month), [haDias, month]);
   const haSolarMensal = useMemo(() => buildSolarMensal(haDias, anoSelecionado), [haDias, anoSelecionado]);
+  const solarVsConsumo = useMemo(() => buildSolarVsConsumo(haSolarMensal, historico), [haSolarMensal, historico]);
 
   const marcarVistos = async (ids) => {
     setMarcando(true);
@@ -251,6 +280,11 @@ export default function EnergyPage() {
     }
   };
 
+  const abrirRateioDoMes = (mesAlvo) => {
+    setMonth(mesAlvo);
+    setActiveTab('rateio');
+  };
+
   if (allowed === null) return <StatePanel type="loading" title="Carregando energia..." />;
   if (!allowed) {
     return (
@@ -261,17 +295,20 @@ export default function EnergyPage() {
     );
   }
 
+  const alertasAbertosCount = ha?.alertas?.abertos?.length || 0;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Energia"
-        description="Consumo de luz de cada kitnet medido pelos disjuntores, e o rateio da conta pelo consumo. Só você vê esta tela."
+        description="Consumo ao vivo, rateio mensal da conta, geração solar e histórico das kitnets. Só você vê esta tela."
         actions={(
           <button type="button" onClick={ligarAoVivo} disabled={reading} className="ds-btn ds-btn-secondary inline-flex items-center gap-2">
             <RefreshCw className={`h-4 w-4 ${reading ? 'animate-spin' : ''}`} /> Ler agora
           </button>
         )}
       />
+
       {error ? <p role="alert" className="ds-alert ds-alert-warning">{error} <button type="button" onClick={load} className="underline">Atualizar</button></p> : null}
       {message ? <p role="status" className="ds-alert ds-alert-info">{message}</p> : null}
 
@@ -281,209 +318,272 @@ export default function EnergyPage() {
         </p>
       ) : null}
 
-      {ha ? <HaAlertas alertas={ha.alertas} onMarcarVistos={marcarVistos} marcando={marcando} /> : null}
-      {agora ? <LiveNow unidades={agora.unidades} situacao={agora.situacao} live={live} aoVivo={aoVivo} /> : null}
-      {agora?.bomba ? <PumpCard bomba={agora.bomba} /> : null}
+      {ha ? <HaAlertasBanner alertas={ha.alertas} onMarcarVistos={marcarVistos} marcando={marcando} /> : null}
 
-      {ha ? (
-        <SolarRede
-          agora={ha.agora}
-          curva={ha.curva}
-          mes={haMes}
-          mesLabel={monthLabel(month)}
-          monthKey={month}
-          solarDiario={haSolarDiario}
-          solarMensal={haSolarMensal}
-          onMes={setMonth}
-        />
+      {/* Sub-abas da tela Energia */}
+      <div
+        role="tablist"
+        aria-label="Seções de energia"
+        className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900"
+      >
+        {ENERGY_TABS.map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(id)}
+              className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                active
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              <span>{label}</span>
+              {id === 'agora' && alertasAbertosCount > 0 ? (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white">
+                  {alertasAbertosCount}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ABA 1: AGORA */}
+      {activeTab === 'agora' ? (
+        <div role="tabpanel" className="space-y-4">
+          {ha ? <SolarAgoraCard agora={ha.agora} /> : null}
+          {agora ? <LiveNow unidades={agora.unidades} situacao={agora.situacao} live={live} aoVivo={aoVivo} /> : <StatePanel type="loading" title="Carregando medidores..." />}
+          {ha ? <SolarHojeChart curva={ha.curva} /> : null}
+          {agora?.bomba ? <PumpCard bomba={agora.bomba} /> : null}
+          {ha ? <HaAlertas alertas={ha.alertas} onMarcarVistos={marcarVistos} marcando={marcando} /> : null}
+        </div>
       ) : null}
 
-      <MonthChips value={month} onChange={setMonth} />
+      {/* ABA 2: RATEIO */}
+      {activeTab === 'rateio' ? (
+        <div role="tabpanel" className="space-y-4">
+          <MonthChips value={month} onChange={setMonth} />
 
-      {!consumo ? <StatePanel type="loading" title="Carregando consumo..." /> : (
-        <>
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="ds-card">
-              <p className="text-xs uppercase text-slate-500">Kitnets no mês</p>
-              <p className="mt-2 text-2xl font-semibold tabular-nums">{kwh(consumo.totais.kitnets)}</p>
-            </div>
-            <div className="ds-card">
-              <p className="text-xs uppercase text-slate-500">Área comum</p>
-              <p className="mt-2 text-2xl font-semibold tabular-nums">{kwh(consumo.totais.comum)}</p>
-            </div>
-            <div className="ds-card">
-              <p className="text-xs uppercase text-slate-500">Custo médio do kWh</p>
-              <p className="mt-2 text-2xl font-semibold tabular-nums">{rateio?.tarifaMedia ? money(rateio.tarifaMedia) : '—'}</p>
-              {rateio?.total > 0 && !rateio.tarifaMedia ? <p className="mt-1 text-xs text-slate-500">Aparece com o mês quase todo medido.</p> : null}
-            </div>
-          </div>
-
-          {consumo.mensal ? (
-            <p className="ds-alert ds-alert-info">
-              O consumo de {monthLabel(month)} vem do total do mês no app Smart Life, porque a gravação diária só começou em 11/12/2026. Por isso este mês não tem consumo por dia nem horários de pico.
-            </p>
-          ) : null}
-
-          {consumo.inicioMensal ? (
-            <p className="ds-alert ds-alert-info">
-              Os dias 1 a {consumo.inicioMensal} de {monthLabel(month)} vêm do app Smart Life, porque a gravação diária só começou no fim do dia {consumo.inicioMensal}. Eles entram no total de cada kitnet, mas não no consumo por dia.
-            </p>
-          ) : null}
-
-          {!consumo.completo && consumo.kitnets.length > 0 ? (
-            <p className="ds-alert ds-alert-info">
-              Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos, e o rateio é uma estimativa: divide a conta do mês inteiro pela proporção desses dias.
-            </p>
-          ) : null}
-
-          {agora && consumo.kitnets.length > 0 && !consumo.mensal ? (
-            <DailyChart dias={dias} unidades={agora.unidades} selecionada={unidade} onSelect={setUnidade} />
-          ) : null}
-
-          <div className="ds-card space-y-3">
-            <h2 className="text-base font-semibold">Rateio da conta de luz</h2>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="text-sm">
-                <span className="mb-1 block text-slate-600">Valor da conta (R$)</span>
-                <input className="ds-input w-40" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
-              </label>
-              <label className="text-sm">
-                <span className="mb-1 block text-slate-600">Área comum</span>
-                <select className="ds-input" value={areaComum} onChange={(e) => setAreaComum(e.target.value)}>
-                  <option value="proprietario">Fica comigo (à parte)</option>
-                  <option value="dividir">Dividir entre as kitnets</option>
-                </select>
-              </label>
-              <button type="button" onClick={saveBill} disabled={saving} className="ds-btn ds-btn-primary">Salvar conta</button>
-            </div>
-            {suggestion && !data.bill ? (
-              <p className="text-xs text-slate-500">
-                Sugestão: despesa de Energia das kitnets lançada em {monthLabel(suggestion.mes)}, que normalmente cobra o consumo deste mês. Confira antes de salvar.
-              </p>
-            ) : null}
-          </div>
-
-          {consumo.kitnets.length === 0 ? (
-            <StatePanel title="Nenhuma leitura ainda" description="As leituras aparecem aqui depois que a gravação diária começar." />
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500 dark:bg-slate-800/70">
-                  <tr>
-                    <th className="px-4 py-3">Unidade</th>
-                    <th className="px-4 py-3 text-right">Consumo</th>
-                    <th className="px-4 py-3 text-right">Parte</th>
-                    <th className="px-4 py-3 text-right">Rateio</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {consumo.kitnets.map((row) => {
-                    const share = valorPorKitnet.get(row.device_id);
-                    return (
-                      <tr key={row.device_id} className="border-t border-slate-100 dark:border-slate-800">
-                        <td className="px-4 py-3"><span className="whitespace-nowrap">{row.nome}</span>{row.estimado ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-amber-700">estimado</span> : null}{row.dias_com_leitura < row.dias_no_mes ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-slate-500">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}
-                          <div className="mt-1.5 h-1.5 max-w-64 rounded-full bg-slate-100" aria-hidden="true">
-                            <div className="h-full rounded-full bg-blue-600" style={{ width: `${maiorConsumo > 0 ? (row.kwh / maiorConsumo) * 100 : 0}%` }} />
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(row.kwh)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">{parte(row) !== null ? `${parte(row).toLocaleString('pt-BR')}%` : '—'}</td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{share ? money(share.valor) : '—'}</td>
-                      </tr>
-                    );
-                  })}
-                  <tr className="border-t border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-800/40">
-                    <td className="px-4 py-3 text-slate-600">Área comum {areaComum === 'dividir' ? '(dividida nas kitnets)' : '(fica com você)'}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.comum)}</td>
-                    <td className="px-4 py-3" />
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">{rateio?.total > 0 ? money(rateio.comum.valor) : '—'}</td>
-                  </tr>
-                </tbody>
-                <tfoot>
-                  <tr className="border-t border-slate-200 font-semibold dark:border-slate-700">
-                    <td className="px-4 py-3">Total</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.geral)}</td>
-                    <td className="px-4 py-3" />
-                    <td className="px-4 py-3 text-right tabular-nums">{rateio?.total > 0 ? money(rateio.total) : '—'}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          )}
-          <p className="text-xs text-slate-500">
-            A conta é dividida na proporção do consumo medido de cada disjuntor. A área comum é o circuito do condomínio: bomba do poço e boia, câmeras e arandelas. O que não passa pelos disjuntores está dentro da conta e acaba repartido entre todos na mesma proporção.
-          </p>
-
-          {historico?.meses.length ? (
-            <MonthlyChart historico={historico} selecionada={unidadeMes} onSelect={setUnidadeMes} onMes={setMonth} />
-          ) : null}
-
-          {historico?.meses.length ? (
-            <div className="ds-card space-y-3">
-              <h2 className="text-base font-semibold">Mês a mês em {month.slice(0, 4)}</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-right text-sm tabular-nums">
-                  <thead className="text-xs font-semibold uppercase text-slate-500">
-                    <tr>
-                      <th className="sticky left-0 bg-white py-2 pr-3 text-left dark:bg-slate-900">Unidade</th>
-                      {historico.meses.map((m) => (
-                        <th key={m} className="px-2 py-2">
-                          <button type="button" onClick={() => setMonth(m)} className={m === month ? 'text-blue-700 underline' : 'hover:underline'}>
-                            {MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3)}
-                          </button>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {historico.linhas.map((l) => (
-                      <tr key={l.device_id} className="border-t border-slate-100 dark:border-slate-800">
-                        <td className="sticky left-0 whitespace-nowrap bg-white py-2 pr-3 text-left dark:bg-slate-900">{l.nome}</td>
-                        {l.valores.map((v, i) => (
-                          <td key={historico.meses[i]} className={`whitespace-nowrap px-2 py-2 ${v?.estimado || v?.parcial ? 'text-slate-400' : ''}`}>
-                            {v ? `${Math.round(v.kwh).toLocaleString('pt-BR')}${v.estimado ? '*' : ''}${v.parcial ? '¹' : ''}` : '—'}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-xs text-slate-500">
-                Em kWh. Até novembro, os números vêm do total do mês no app Smart Life; depois, da gravação diária. * estimado. ¹ mês com dias sem leitura. Toque no mês para ver o rateio dele.
-              </p>
-            </div>
-          ) : null}
-
-          <div className="ds-card space-y-4">
-            <h2 className="text-base font-semibold">Horários de pico</h2>
-            {!picos?.todas.pico ? (
-              <p className="text-sm text-slate-500">
-                Os horários de pico aparecem depois que a gravação das 23:50 guardar o consumo de cada meia hora.
-              </p>
-            ) : (
-              <>
-                <div className="space-y-2">
-                  <p className="text-sm">
-                    Todas as kitnets juntas gastam mais <strong>das {faixa(picos.todas.pico.hora)}</strong>, em média {kwh(picos.todas.pico.kwh)} nessa hora.
-                  </p>
-                  <PeakBars horas={picos.todas.horas} pico={picos.todas.pico} alto="h-24" legenda />
-                  <p className="text-xs text-slate-500">Média por hora nos {picos.todas.dias} dias com medição de {monthLabel(month)}.</p>
+          {!consumo ? <StatePanel type="loading" title="Carregando consumo..." /> : (
+            <>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="ds-card">
+                  <p className="text-xs uppercase text-slate-500">Kitnets no mês</p>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums">{kwh(consumo.totais.kitnets)}</p>
                 </div>
-                <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
-                  {picos.kitnets.map((k) => (
-                    <li key={k.device_id} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_8rem]">
-                      <span>{k.nome}</span>
-                      <div className="order-last col-span-2 sm:order-none sm:col-span-1"><PeakBars horas={k.horas} pico={k.pico} alto="h-8" /></div>
-                      <span className="text-right tabular-nums text-slate-600">{k.pico ? `das ${faixa(k.pico.hora)}` : 'sem consumo'}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        </>
-      )}
+                <div className="ds-card">
+                  <p className="text-xs uppercase text-slate-500">Área comum</p>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums">{kwh(consumo.totais.comum)}</p>
+                </div>
+                <div className="ds-card">
+                  <p className="text-xs uppercase text-slate-500">Custo médio do kWh</p>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums">{rateio?.tarifaMedia ? money(rateio.tarifaMedia) : '—'}</p>
+                  {rateio?.total > 0 && !rateio.tarifaMedia ? <p className="mt-1 text-xs text-slate-500">Aparece com o mês quase todo medido.</p> : null}
+                </div>
+              </div>
+
+              {consumo.mensal ? (
+                <p className="ds-alert ds-alert-info">
+                  O consumo de {monthLabel(month)} vem do total do mês no app Smart Life, porque a gravação diária só começou em 11/12/2026. Por isso este mês não tem consumo por dia nem horários de pico.
+                </p>
+              ) : null}
+
+              {consumo.inicioMensal ? (
+                <p className="ds-alert ds-alert-info">
+                  Os dias 1 a {consumo.inicioMensal} de {monthLabel(month)} vêm do app Smart Life, porque a gravação diária só começou no fim do dia {consumo.inicioMensal}. Eles entram no total de cada kitnet, mas não no consumo por dia.
+                </p>
+              ) : null}
+
+              {!consumo.completo && consumo.kitnets.length > 0 ? (
+                <p className="ds-alert ds-alert-info">
+                  Faltam leituras de alguns dias de {monthLabel(month)}. O consumo mostrado é só dos dias medidos, e o rateio é uma estimativa: divide a conta do mês inteiro pela proporção desses dias.
+                </p>
+              ) : null}
+
+              <div className="ds-card space-y-3">
+                <h2 className="text-base font-semibold">Rateio da conta de luz</h2>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Valor da conta (R$)</span>
+                    <input className="ds-input w-40" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Área comum</span>
+                    <select className="ds-input" value={areaComum} onChange={(e) => setAreaComum(e.target.value)}>
+                      <option value="proprietario">Fica comigo (à parte)</option>
+                      <option value="dividir">Dividir entre as kitnets</option>
+                    </select>
+                  </label>
+                  <button type="button" onClick={saveBill} disabled={saving} className="ds-btn ds-btn-primary">Salvar conta</button>
+                </div>
+                {suggestion && !data.bill ? (
+                  <p className="text-xs text-slate-500">
+                    Sugestão: despesa de Energia das kitnets lançada em {monthLabel(suggestion.mes)}, que normalmente cobra o consumo deste mês. Confira antes de salvar.
+                  </p>
+                ) : null}
+              </div>
+
+              {consumo.kitnets.length === 0 ? (
+                <StatePanel title="Nenhuma leitura ainda" description="As leituras aparecem aqui depois que a gravação diária começar." />
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-500 dark:bg-slate-800/70">
+                      <tr>
+                        <th className="px-4 py-3">Unidade</th>
+                        <th className="px-4 py-3 text-right">Consumo</th>
+                        <th className="px-4 py-3 text-right">Parte</th>
+                        <th className="px-4 py-3 text-right">Rateio</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {consumo.kitnets.map((row) => {
+                        const share = valorPorKitnet.get(row.device_id);
+                        return (
+                          <tr key={row.device_id} className="border-t border-slate-100 dark:border-slate-800">
+                            <td className="px-4 py-3"><span className="whitespace-nowrap">{row.nome}</span>{row.estimado ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-amber-700">estimado</span> : null}{row.dias_com_leitura < row.dias_no_mes ? <span className="block whitespace-nowrap text-xs sm:ml-2 sm:inline text-slate-500">{row.dias_com_leitura} de {row.dias_no_mes} dias</span> : null}
+                              <div className="mt-1.5 h-1.5 max-w-64 rounded-full bg-slate-100" aria-hidden="true">
+                                <div className="h-full rounded-full bg-blue-600" style={{ width: `${maiorConsumo > 0 ? (row.kwh / maiorConsumo) * 100 : 0}%` }} />
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(row.kwh)}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">{parte(row) !== null ? `${parte(row).toLocaleString('pt-BR')}%` : '—'}</td>
+                            <td className="px-4 py-3 text-right font-semibold tabular-nums">{share ? money(share.valor) : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="border-t border-slate-100 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-800/40">
+                        <td className="px-4 py-3 text-slate-600">Área comum {areaComum === 'dividir' ? '(dividida nas kitnets)' : '(fica com você)'}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.comum)}</td>
+                        <td className="px-4 py-3" />
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">{rateio?.total > 0 ? money(rateio.comum.valor) : '—'}</td>
+                      </tr>
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-slate-200 font-semibold dark:border-slate-700">
+                        <td className="px-4 py-3">Total</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{kwh(consumo.totais.geral)}</td>
+                        <td className="px-4 py-3" />
+                        <td className="px-4 py-3 text-right tabular-nums">{rateio?.total > 0 ? money(rateio.total) : '—'}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500">
+                A conta é dividida na proporção do consumo medido de cada disjuntor. A área comum é o circuito do condomínio: bomba do poço e boia, câmeras e arandelas. O que não passa pelos disjuntores está dentro da conta e acaba repartido entre todos na mesma proporção.
+              </p>
+
+              {agora && consumo.kitnets.length > 0 && !consumo.mensal ? (
+                <DailyChart dias={dias} unidades={agora.unidades} selecionada={unidade} onSelect={setUnidade} />
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {/* ABA 3: SOLAR */}
+      {activeTab === 'solar' ? (
+        <div role="tabpanel" className="space-y-4">
+          <MonthChips value={month} onChange={setMonth} />
+          <SolarHistorico
+            mes={haMes}
+            mesLabel={monthLabel(month)}
+            monthKey={month}
+            consumoMesKwh={consumo?.totais?.geral || null}
+            solarDiario={haSolarDiario}
+            solarMensal={haSolarMensal}
+            solarVsConsumo={solarVsConsumo}
+            onMes={setMonth}
+          />
+        </div>
+      ) : null}
+
+      {/* ABA 4: HISTÓRICO */}
+      {activeTab === 'historico' ? (
+        <div role="tabpanel" className="space-y-4">
+          <MonthChips value={month} onChange={setMonth} />
+
+          {!data ? <StatePanel type="loading" title="Carregando histórico..." /> : (
+            <>
+              {historico?.meses.length ? (
+                <MonthlyChart historico={historico} selecionada={unidadeMes} onSelect={setUnidadeMes} onMes={abrirRateioDoMes} />
+              ) : null}
+
+              {historico?.meses.length ? (
+                <div className="ds-card space-y-3">
+                  <h2 className="text-base font-semibold">Mês a mês em {anoSelecionado}</h2>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-sm tabular-nums">
+                      <thead className="text-xs font-semibold uppercase text-slate-500">
+                        <tr>
+                          <th className="sticky left-0 bg-white py-2 pr-3 text-left dark:bg-slate-900">Unidade</th>
+                          {historico.meses.map((m) => (
+                            <th key={m} className="px-2 py-2">
+                              <button type="button" onClick={() => abrirRateioDoMes(m)} className={m === month ? 'text-blue-700 underline' : 'hover:underline'}>
+                                {MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3)}
+                              </button>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {historico.linhas.map((l) => (
+                          <tr key={l.device_id} className="border-t border-slate-100 dark:border-slate-800">
+                            <td className="sticky left-0 whitespace-nowrap bg-white py-2 pr-3 text-left dark:bg-slate-900">{l.nome}</td>
+                            {l.valores.map((v, i) => (
+                              <td key={historico.meses[i]} className={`whitespace-nowrap px-2 py-2 ${v?.estimado || v?.parcial ? 'text-slate-400' : ''}`}>
+                                {v ? `${Math.round(v.kwh).toLocaleString('pt-BR')}${v.estimado ? '*' : ''}${v.parcial ? '¹' : ''}` : '—'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Em kWh. Até novembro, os números vêm do total do mês no app Smart Life; depois, da gravação diária. * estimado. ¹ mês com dias sem leitura. Toque no mês para abrir o rateio dele.
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="ds-card space-y-4">
+                <h2 className="text-base font-semibold">Horários de pico ({monthLabel(month)})</h2>
+                {!picos?.todas.pico ? (
+                  <p className="text-sm text-slate-500">
+                    Os horários de pico aparecem depois que a gravação das 23:50 guardar o consumo de cada meia hora.
+                  </p>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <p className="text-sm">
+                        Todas as kitnets juntas gastam mais <strong>das {faixa(picos.todas.pico.hora)}</strong>, em média {kwh(picos.todas.pico.kwh)} nessa hora.
+                      </p>
+                      <PeakBars horas={picos.todas.horas} pico={picos.todas.pico} alto="h-24" legenda />
+                      <p className="text-xs text-slate-500">Média por hora nos {picos.todas.dias} dias com medição de {monthLabel(month)}.</p>
+                    </div>
+                    <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+                      {picos.kitnets.map((k) => (
+                        <li key={k.device_id} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 py-2 sm:grid-cols-[10rem_minmax(0,1fr)_8rem]">
+                          <span>{k.nome}</span>
+                          <div className="order-last col-span-2 sm:order-none sm:col-span-1"><PeakBars horas={k.horas} pico={k.pico} alto="h-8" /></div>
+                          <span className="text-right tabular-nums text-slate-600">{k.pico ? `das ${faixa(k.pico.hora)}` : 'sem consumo'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
