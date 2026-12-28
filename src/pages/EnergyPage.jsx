@@ -67,23 +67,37 @@ const monthLabel = (key) => {
   return `${MONTH_NAMES[m - 1]} de ${y}`;
 };
 
-export default function EnergyPage() {
-  const { month, setMonth } = useReportFilters();
+export function useEnergyNavigation() {
+  const { month, segment, setMonth } = useReportFilters();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTabState] = useState(() => {
-    const initial = searchParams.get('tab');
-    return TAB_IDS.has(initial) ? initial : 'agora';
-  });
-  const setActiveTab = useCallback((nextTab) => {
+  const tab = searchParams.get('tab');
+  const activeTab = TAB_IDS.has(tab) ? tab : 'agora';
+
+  const navigate = (nextTab, mesAlvo) => {
     if (!TAB_IDS.has(nextTab)) return;
-    setActiveTabState(nextTab);
+    // Mês e aba precisam mudar na mesma navegação: duas chamadas a
+    // setSearchParams no mesmo evento podem sobrescrever uma à outra.
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      if (mesAlvo !== undefined) {
+        next.set('month', mesAlvo);
+        next.set('segment', segment);
+      }
       if (nextTab === 'agora') next.delete('tab');
       else next.set('tab', nextTab);
       return next;
-    }, { replace: true });
-  }, [setSearchParams]);
+    }, { replace: mesAlvo === undefined });
+  };
+
+  return {
+    month, setMonth, activeTab,
+    setActiveTab: (nextTab) => navigate(nextTab),
+    abrirRateioDoMes: (mesAlvo) => navigate('rateio', mesAlvo),
+  };
+}
+
+export default function EnergyPage() {
+  const { month, setMonth, activeTab, setActiveTab, abrirRateioDoMes } = useEnergyNavigation();
 
   const [allowed, setAllowed] = useState(null);
   const [data, setData] = useState(null);
@@ -278,11 +292,6 @@ export default function EnergyPage() {
     } finally {
       setMarcando(false);
     }
-  };
-
-  const abrirRateioDoMes = (mesAlvo) => {
-    setMonth(mesAlvo);
-    setActiveTab('rateio');
   };
 
   if (allowed === null) return <StatePanel type="loading" title="Carregando energia..." />;
